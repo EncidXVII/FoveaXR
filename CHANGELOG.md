@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-02
 
 - **Custom preset.** Preset has a fourth choice beside Low, Medium and High: where full detail ends, where the
   middle ring ends, and how coarsely the middle ring and the edge are shaded. A picture of one eye shows the three
