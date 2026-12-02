@@ -31,6 +31,9 @@ fn rows(n: i32) -> Vec<GameRow> {
             can_act: true,
             busy: false,
             removable: false,
+            preset: 0,
+            preset_name: "".into(),
+            custom: fov_ui::CustomPreset { inner: 22, mid: 35, mid_rate: 1, edge_rate: 1 },
         })
         .collect()
 }
@@ -67,9 +70,17 @@ fn thumb(s: &mut Surface<MainWindow>, x: u32) -> (i32, i32) {
         let p = &f[(y * w + x) * 4..(y * w + x) * 4 + 3];
         p == [0x64, 0x64, 0x6B] || p == [0x88, 0x88, 0x8F] || p == [0xA8, 0xA8, 0xAF]
     };
-    let top = (0..h).find(|&y| is(y)).unwrap_or_else(|| panic!("no scrollbar in column {x}"));
-    let len = (top..h).take_while(|&y| is(y)).count();
-    (top as i32, (top + len) as i32)
+    // The longest run of it: a selected row's border is drawn in one of the same greys and crosses the column.
+    let (mut best, mut y) = ((0, 0), 0);
+    while y < h {
+        let len = (y..h).take_while(|&y| is(y)).count();
+        if len > best.1 {
+            best = (y, len);
+        }
+        y += len.max(1);
+    }
+    assert!(best.1 > 0, "no scrollbar in column {x}");
+    (best.0 as i32, (best.0 + best.1) as i32)
 }
 
 fn window(w: u32, h: u32, tab: i32) -> (Surface<MainWindow>, Rc<VecModel<GameRow>>) {
@@ -104,7 +115,8 @@ fn scrolling_and_keys() {
 
     // Games list: with the pointer on a row, on a row's button, on the scrollbar, and anywhere else on the page.
     let (mut s, rows) = window(880, 640, 1);
-    let bar = 843;
+    // Two pixels in from the list's edge: the outermost column is also where a selected row draws its border.
+    let bar = 841;
     let (top, bottom) = thumb(&mut s, bar);
     scrolls(&mut s, bar, 400.0, 400.0, "a row");
     scrolls(&mut s, bar, 790.0, 400.0, "a row's button");
@@ -188,4 +200,73 @@ fn scrolling_and_keys() {
     s.keys("\u{1b}");
     s.render();
     assert_eq!(s.ui.get_search(), "", "Escape clears the search");
+
+    // Custom preset on the Foveation page: the fourth segment opens its card, the steppers change the values (and
+    // say so), the middle ring keeps its distance from the full-detail zone, and Copy a preset asks for one.
+    let (mut s, _) = window(880, 900, 0);
+    let changes = Rc::new(std::cell::Cell::new(0));
+    s.ui.on_changed({
+        let changes = Rc::clone(&changes);
+        move || changes.set(changes.get() + 1)
+    });
+    let copied = Rc::new(std::cell::Cell::new(-1));
+    s.ui.on_copy_preset({
+        let copied = Rc::clone(&copied);
+        move |p| copied.set(p)
+    });
+    let click = |s: &mut Surface<MainWindow>, x: f32, y: f32| {
+        s.pointer(x, y, Pointer::Move);
+        s.pointer(x, y, Pointer::Down);
+        s.pointer(x, y, Pointer::Up);
+        settle(s, 60);
+    };
+    click(&mut s, 765.0, 397.0);
+    assert_eq!((s.ui.get_preset(), changes.get()), (3, 1), "Custom is the fourth preset");
+    click(&mut s, 805.0, 458.0);
+    assert_eq!(s.ui.get_custom().inner, 23, "plus on Full detail");
+    for _ in 0..40 {
+        click(&mut s, 713.0, 514.0);
+    }
+    let c = s.ui.get_custom();
+    assert_eq!((c.inner, c.mid), (23, 26), "minus on Middle ring stops 3 degrees past full detail");
+    for _ in 0..40 {
+        click(&mut s, 805.0, 458.0);
+    }
+    let c = s.ui.get_custom();
+    assert_eq!((c.inner, c.mid), (40, 43), "plus on Full detail stops at 40 and takes the middle ring along");
+    click(&mut s, 726.0, 570.0);
+    click(&mut s, 726.0, 626.0);
+    let c = s.ui.get_custom();
+    assert_eq!((c.mid_rate, c.edge_rate), (0, 0), "Full in the middle ring, 2x2 at the edge");
+    // One for Custom, 1 + 17 on Full detail, 9 on Middle ring, 2 rates: a stepper at its limit reports nothing.
+    assert_eq!(changes.get(), 30, "every change is reported, and only a change");
+    click(&mut s, 788.0, 682.0);
+    assert_eq!(copied.get(), 2, "Copy a preset: High");
+
+    // A game's own preset: its opened row offers the five choices, and Custom shows the same four values.
+    let (mut s, model) = window(880, 640, 1);
+    let picked = Rc::new(std::cell::Cell::new((-1, -1)));
+    s.ui.on_game_preset({
+        let picked = Rc::clone(&picked);
+        move |id, p| picked.set((id, p))
+    });
+    let edited = Rc::new(std::cell::Cell::new((-1, 0, 0)));
+    s.ui.on_game_custom({
+        let edited = Rc::clone(&edited);
+        move |id, c| edited.set((id, c.inner, c.mid))
+    });
+    click(&mut s, 400.0, 282.0);
+    settle(&mut s, 500);
+    click(&mut s, 668.0, 382.0);
+    assert_eq!(picked.get(), (1, 3), "High for the first game");
+    click(&mut s, 775.0, 382.0);
+    assert_eq!(picked.get(), (1, 4), "Custom for the first game");
+    // The app answers by giving the row its custom preset; the row then shows the values.
+    let mut row = model.row_data(1).unwrap_or_else(|| panic!("row 1"));
+    row.preset = 4;
+    row.preset_name = "Custom".into();
+    model.set_row_data(1, row);
+    settle(&mut s, 500);
+    click(&mut s, 813.0, 426.0);
+    assert_eq!(edited.get(), (1, 23, 35), "plus on the game's Full detail");
 }

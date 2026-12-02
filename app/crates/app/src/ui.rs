@@ -16,7 +16,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use crate::games::{self, Entry, Filter};
 use crate::openvr::{self, State};
 use crate::platform::Sandbox;
-use crate::settings::AppSettings;
+use crate::settings::{AppSettings, Custom, GamePreset};
 use crate::steam::{self, Scan};
 use crate::tray;
 
@@ -190,9 +190,14 @@ pub fn readout(slots: &[(bool, fov_shm::Stats)], settings: &AppSettings, no_laye
 
 enum Done {
     Scan(Scan),
-    Action { id: usize, result: Result<String, String> },
+    Action {
+        id: usize,
+        result: Result<String, String>,
+    },
     Export(Result<PathBuf, String>),
     Added(Result<steam::Game, String>),
+    /// A version newer than this one is out.
+    Update(String),
 }
 
 struct App {
@@ -218,6 +223,37 @@ fn states(game: &steam::Game) -> (State, Option<State>) {
     (vr, xr)
 }
 
+/// A custom preset as the window holds it: degrees, and 0 or 1 for each ring's rate choice.
+fn to_ui(c: Custom) -> fov_ui::CustomPreset {
+    fov_ui::CustomPreset {
+        inner: i32::try_from(c.inner).unwrap_or(0),
+        mid: i32::try_from(c.mid).unwrap_or(0),
+        mid_rate: i32::from(c.mid_rate != fov_shm::rate::R1X1),
+        edge_rate: i32::from(c.edge_rate != fov_shm::rate::R2X2),
+    }
+}
+
+fn from_ui(c: &fov_ui::CustomPreset) -> Custom {
+    Custom {
+        inner: u32::try_from(c.inner).unwrap_or(0),
+        mid: u32::try_from(c.mid).unwrap_or(0),
+        mid_rate: if c.mid_rate == 0 { fov_shm::rate::R1X1 } else { fov_shm::rate::R2X2 },
+        edge_rate: if c.edge_rate == 0 { fov_shm::rate::R2X2 } else { fov_shm::rate::R4X4 },
+    }
+    .clamped()
+}
+
+/// Saves the settings, then tells every running game: the file first, as a game reads its own preset from it when
+/// the shared settings change.
+fn push(ui: &fov_ui::MainWindow, a: &mut App) {
+    if let Err(e) = a.settings.save() {
+        toast(ui, a, format!("Settings not saved: {e}"));
+    }
+    for m in &a.shm {
+        m.write_settings(&a.settings.to_shm());
+    }
+}
+
 fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
@@ -239,6 +275,9 @@ fn show_rows(ui: &fov_ui::MainWindow, app: &App, rows: &VecModel<fov_ui::GameRow
             can_act: r.can_act,
             busy: r.busy,
             removable: r.removable,
+            preset: r.preset,
+            preset_name: r.preset_name.into(),
+            custom: to_ui(r.custom),
         })
         .collect();
     // Row by row, only what changed: replacing the whole model empties the list for a moment, and a list scrolled
@@ -275,7 +314,9 @@ pub fn run() -> Result<(), String> {
     ui.set_enabled(settings.enabled);
     ui.set_mode(i32::from(settings.eye_tracked));
     ui.set_preset(i32::try_from(settings.preset).unwrap_or(1));
+    ui.set_custom(to_ui(settings.custom));
     ui.set_tint(settings.debug_tint);
+    ui.set_update_check(settings.update_check);
     ui.set_version(env!("CARGO_PKG_VERSION").into());
     ui.set_linux(cfg!(unix));
     let app = Rc::new(RefCell::new(App {
@@ -292,6 +333,19 @@ pub fn run() -> Result<(), String> {
     let rows = Rc::new(VecModel::<fov_ui::GameRow>::default());
     ui.set_games(ModelRc::from(Rc::clone(&rows)));
     let (tx, rx) = mpsc::channel::<Done>();
+    // Once at start, and again when the switch in Settings is turned on.
+    let look_for_update = {
+        let tx = tx.clone();
+        move || {
+            let tx = tx.clone();
+            crate::update::check(move |version| {
+                let _ = tx.send(Done::Update(version));
+            });
+        }
+    };
+    if app.borrow().settings.update_check {
+        look_for_update();
+    }
 
     // Settings: saved on every change and live in every running game at once.
     let save = {
@@ -302,18 +356,63 @@ pub fn run() -> Result<(), String> {
             a.settings.enabled = ui.get_enabled();
             a.settings.eye_tracked = ui.get_mode() == 1;
             a.settings.preset = u32::try_from(ui.get_preset()).unwrap_or(fov_shm::preset::MEDIUM);
+            a.settings.custom = from_ui(&ui.get_custom());
             a.settings.debug_tint = ui.get_tint();
+            let check = ui.get_update_check();
+            if check != a.settings.update_check {
+                a.settings.update_check = check;
+                if check {
+                    look_for_update();
+                } else {
+                    // Off: what an earlier answer offered goes too.
+                    ui.set_update_version("".into());
+                }
+            }
             a.settings.theme = u32::try_from(ui.global::<fov_ui::Mode>().get_theme()).unwrap_or(0);
-            for m in &a.shm {
-                m.write_settings(&a.settings.to_shm());
-            }
-            if let Err(e) = a.settings.save() {
-                toast(&ui, &mut a, format!("Settings not saved: {e}"));
-            }
+            push(&ui, &mut a);
             show_rows(&ui, &a, &rows);
         }
     };
     let save = Rc::new(save);
+    // Copy a preset: Low, Medium or High into the custom one.
+    ui.on_copy_preset({
+        let (ui, save) = (ui.as_weak(), Rc::clone(&save));
+        move |p| {
+            if let Some(ui) = ui.upgrade() {
+                ui.set_custom(to_ui(Custom::of(u32::try_from(p).unwrap_or(fov_shm::preset::MEDIUM))));
+            }
+            save();
+        }
+    });
+    // A game's own preset: live in the game if it runs, kept for its next start if not.
+    let set_game_preset = {
+        let (ui, app, rows) = (ui.as_weak(), Rc::clone(&app), Rc::clone(&rows));
+        move |id: i32, pick: &dyn Fn(Option<GamePreset>, &AppSettings) -> Option<GamePreset>| {
+            let Some(ui) = ui.upgrade() else { return };
+            let Ok(id) = usize::try_from(id) else { return };
+            let mut a = app.borrow_mut();
+            let Some(exes) = a.entries.get(id).map(|e| e.game.exes.clone()).filter(|x| !x.is_empty()) else { return };
+            let preset = pick(a.settings.game_preset(&exes), &a.settings);
+            a.settings.set_game_preset(&exes, preset);
+            push(&ui, &mut a);
+            show_rows(&ui, &a, &rows);
+        }
+    };
+    let set_game_preset = Rc::new(set_game_preset);
+    ui.on_game_preset({
+        let set = Rc::clone(&set_game_preset);
+        move |id, choice| {
+            set(id, &|own, s| match choice {
+                1..=3 => Some(GamePreset::Stock(u32::try_from(choice - 1).unwrap_or(fov_shm::preset::MEDIUM))),
+                4 => Some(GamePreset::Custom(games::custom_start(own, s))),
+                _ => None,
+            });
+        }
+    });
+    ui.on_game_custom({
+        let set = Rc::clone(&set_game_preset);
+        move |id, custom| set(id, &|_, _| Some(GamePreset::Custom(from_ui(&custom))))
+    });
     ui.on_changed({
         let save = Rc::clone(&save);
         move || save()
@@ -594,6 +693,13 @@ pub fn run() -> Result<(), String> {
                         toast(&ui, &mut a, msg);
                     }
                     Done::Added(Err(e)) => toast(&ui, &mut a, e),
+                    // Switched off while the answer was on its way: it is not shown.
+                    Done::Update(version) => {
+                        if a.settings.update_check {
+                            ui.set_update_url(crate::update::page(&version).into());
+                            ui.set_update_version(version.into());
+                        }
+                    }
                     Done::Export(result) => {
                         ui.set_exporting(false);
                         let msg = match result {

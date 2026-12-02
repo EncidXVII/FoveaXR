@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Custom preset.** Preset has a fourth choice beside Low, Medium and High: where full detail ends, where the
+  middle ring ends, and how coarsely the middle ring and the edge are shaded. A picture of one eye shows the three
+  zones to scale as you change them, and **Copy a preset** starts again from Low, Medium or High.
+- **A preset per game.** A game's row on the Games page, opened, has **Preset for this game**: the one for all games,
+  Low, Medium, High, or a custom one of its own. It applies to a running game at once, and the list names the games
+  that have one.
+- **Check for updates** in Settings, on by default: when FoveaXR starts it asks GitHub for the newest release, and
+  Settings then names the new version with a button to its page. Nothing is downloaded or installed. It is the
+  app's only network request; with the switch off there is none.
+- The mark in the sidebar sits level with the FoveaXR wordmark. It was a few pixels high.
+
 ## 0.4.3 - 2026-11-28
 
 - Direct3D 12: FoveaXR no longer keeps the game's command lists alive. A game that makes new ones as it runs lost

@@ -6,9 +6,18 @@ import { Tokens, Mode } from "@tokens";
 import "fonts/Anton-Regular.ttf";
 import "fonts/Barlow-Regular.ttf";
 import "fonts/Barlow-SemiBold.ttf";
-import { Badge, Body, Button, Caption, Group, Hit, Icon, Icons, IconTile, Motion, Row, SectionHead, Segmented, Switch, SwitchRow, Title } from "kit.slint";
+import { Badge, Body, Button, Caption, Group, Hit, Icon, Icons, IconTile, Motion, Row, SectionHead, Segmented, Stepper, Switch, SwitchRow, Title } from "kit.slint";
 
 export { Mode }
+
+// Where full detail ends and where the middle ring ends (degrees from the centre of each eye), and which of its
+// two rates each ring past the centre has: middle 0 full, 1 2x2; edge 0 2x2, 1 4x4.
+export struct CustomPreset {
+    inner: int,
+    mid: int,
+    mid-rate: int,
+    edge-rate: int,
+}
 
 // One line of the games list. A header row only names the group below it.
 export struct GameRow {
@@ -26,6 +35,132 @@ export struct GameRow {
     busy: bool,
     // Added by hand and FoveaXR not in it: its details offer Remove from list.
     removable: bool,
+    // The game's preset: -1 it cannot have one, 0 the one for all games, 1 Low, 2 Medium, 3 High, 4 Custom.
+    preset: int,
+    // Named beside the status when the game has its own ("High", "Custom"); "" otherwise.
+    preset-name: string,
+    // The custom preset's values (shown when preset is 4): degrees, and 0 or 1 for each rate choice.
+    custom: CustomPreset,
+}
+
+// The limits of a custom preset, the same the app's settings keep to.
+global Limits {
+    out property <int> inner-min: 10;
+    out property <int> inner-max: 40;
+    out property <int> gap: 3;
+    out property <int> mid-max: 60;
+}
+
+// One eye's picture with the three zones on it, to scale: the brighter a zone, the more detail it gets.
+component RingPreview inherits Rectangle {
+    in property <CustomPreset> preset;
+    // About 100 degrees across, as most headsets show one eye.
+    property <length> degree: self.width / 100;
+    property <brush> half: Tokens.dim;
+    property <brush> quarter: Tokens.line;
+    width: 132px;
+    height: self.width;
+    border-radius: Tokens.radius-control;
+    clip: true;
+    background: root.preset.edge-rate == 0 ? root.half : root.quarter;
+    accessible-role: none;
+    Rectangle {
+        width: 2 * root.preset.mid * root.degree;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.preset.mid-rate == 0 ? Tokens.accent : root.half;
+        animate width {
+            duration: Motion.fast;
+            easing: ease-out;
+        }
+    }
+    Rectangle {
+        width: 2 * root.preset.inner * root.degree;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Tokens.accent;
+        animate width {
+            duration: Motion.fast;
+            easing: ease-out;
+        }
+    }
+}
+
+// The four values of a custom preset as rows of a Group (the Foveation page), or as plain lines in a game's
+// opened row (compact).
+component CustomFields inherits VerticalLayout {
+    in property <CustomPreset> preset;
+    in property <bool> compact;
+    callback edited(CustomPreset);
+    function with-inner(v: int) -> CustomPreset {
+        { inner: v, mid: max(root.preset.mid, v + Limits.gap), mid-rate: root.preset.mid-rate, edge-rate: root.preset.edge-rate }
+    }
+    function with-mid(v: int) -> CustomPreset {
+        { inner: root.preset.inner, mid: v, mid-rate: root.preset.mid-rate, edge-rate: root.preset.edge-rate }
+    }
+    function with-rates(m: int, e: int) -> CustomPreset {
+        { inner: root.preset.inner, mid: root.preset.mid, mid-rate: m, edge-rate: e }
+    }
+    spacing: root.compact ? Tokens.space-2 : 0;
+    for field[i] in [
+        { label: "Full detail", sub: "From the centre out to" },
+        { label: "Middle ring", sub: "Out to" },
+        { label: "Middle ring detail", sub: "Full, or one shade for each 2×2 pixels" },
+        { label: "Edge detail", sub: "Everything past the middle ring" },
+    ]: Row {
+        label: field.label;
+        sub: root.compact ? "" : field.sub;
+        divider: !root.compact && i > 0;
+        flush: root.compact;
+        min-height: root.compact ? 36px : Tokens.size-row;
+        VerticalLayout {
+            alignment: center;
+            if i == 0: Stepper {
+                label: field.label;
+                unit: "°";
+                on-line: root.compact;
+                value: root.preset.inner;
+                minimum: Limits.inner-min;
+                maximum: Limits.inner-max;
+                changed(v) => {
+                    root.edited(root.with-inner(v));
+                }
+            }
+            if i == 1: Stepper {
+                label: field.label;
+                unit: "°";
+                on-line: root.compact;
+                value: root.preset.mid;
+                minimum: root.preset.inner + Limits.gap;
+                maximum: Limits.mid-max;
+                changed(v) => {
+                    root.edited(root.with-mid(v));
+                }
+            }
+            if i == 2: Segmented {
+                label: field.label;
+                small: true;
+                width: 132px;
+                fill: root.compact ? Tokens.surface : Tokens.line;
+                options: ["Full", "2×2"];
+                selected: root.preset.mid-rate;
+                picked(r) => {
+                    root.edited(root.with-rates(r, root.preset.edge-rate));
+                }
+            }
+            if i == 3: Segmented {
+                label: field.label;
+                small: true;
+                width: 132px;
+                fill: root.compact ? Tokens.surface : Tokens.line;
+                options: ["2×2", "4×4"];
+                selected: root.preset.edge-rate;
+                picked(r) => {
+                    root.edited(root.with-rates(root.preset.mid-rate, r));
+                }
+            }
+        }
+    }
 }
 
 component NavItem inherits Rectangle {
@@ -34,9 +169,11 @@ component NavItem inherits Rectangle {
     in property <bool> on;
     // Icon only, for a narrow window.
     in property <bool> compact;
+    // Something new waits on this page (an update): a dot in the accent.
+    in property <bool> dot;
     callback clicked();
     accessible-role: tab;
-    accessible-label: root.label;
+    accessible-label: root.dot ? root.label + ", update available" : root.label;
     accessible-item-selected: root.on;
     accessible-action-default => {
         root.clicked();
@@ -69,6 +206,14 @@ component NavItem inherits Rectangle {
             vertical-alignment: center;
         }
     }
+    if root.dot: Rectangle {
+        x: root.compact ? parent.width - self.width - 10px : parent.width - self.width - Tokens.space-3;
+        y: root.compact ? 10px : (parent.height - self.height) / 2;
+        width: 8px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Tokens.accent;
+    }
     hit := Hit {
         clicked => {
             root.clicked();
@@ -97,11 +242,16 @@ component FoveationPage inherits VerticalLayout {
     in-out property <bool> enabled;
     in-out property <int> mode;
     in-out property <int> preset;
+    in-out property <CustomPreset> custom;
+    // A narrow window: the ring picture gives its room to the values.
+    in property <bool> narrow;
     in property <float> saved-ms;
     in property <float> saved-pct;
     in property <bool> saved-valid;
     in property <string> status;
     callback changed();
+    // Low, Medium or High copied into the custom preset.
+    callback copy-preset(int);
     spacing: Tokens.space-3;
     alignment: start;
     Head {
@@ -182,12 +332,62 @@ component FoveationPage inherits VerticalLayout {
     }
     Segmented {
         label: "Preset";
-        options: ["Low", "Medium", "High"];
+        options: ["Low", "Medium", "High", "Custom"];
         selected: root.preset;
         picked(i) => {
             root.preset = i;
             root.changed();
         }
+    }
+    // Custom: the rings drawn to scale beside the four values that make them.
+    if root.preset == 3: Group {
+        HorizontalLayout {
+            if !root.narrow: VerticalLayout {
+                alignment: center;
+                padding-left: Tokens.space-5;
+                spacing: Tokens.space-2;
+                RingPreview {
+                    preset: root.custom;
+                }
+                Caption {
+                    text: "One eye, to scale";
+                    horizontal-alignment: center;
+                    color: Tokens.ink3;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                CustomFields {
+                    preset: root.custom;
+                    edited(p) => {
+                        root.custom = p;
+                        root.changed();
+                    }
+                }
+                Row {
+                    divider: true;
+                    label: "Copy a preset";
+                    sub: "Start again from its values";
+                    VerticalLayout {
+                        alignment: center;
+                        Segmented {
+                            label: "Copy a preset";
+                            small: true;
+                            width: 198px;
+                            options: ["Low", "Medium", "High"];
+                            selected: -1;
+                            picked(i) => {
+                                root.copy-preset(i);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if root.preset == 3: Caption {
+        text: "Eye-tracked mode draws both rings smaller, as it does for Low, Medium and High.";
+        wrap: word-wrap;
     }
     SectionHead {
         text: "GPU saved";
@@ -237,6 +437,9 @@ component GameLine inherits Rectangle {
     callback act();
     callback toggle();
     callback remove();
+    // 0 the preset for all games, 1 Low, 2 Medium, 3 High, 4 Custom.
+    callback preset-picked(int);
+    callback custom-edited(CustomPreset);
     // Asks the list to scroll all of this row into view: when it becomes the selected one, and when it opens.
     callback reveal();
     changed selected => {
@@ -247,6 +450,14 @@ component GameLine inherits Rectangle {
     changed expanded => {
         if self.expanded {
             root.reveal();
+            opened.running = true;
+        }
+    }
+    // An open row that grows or shrinks (its preset's values come and go) is followed the same way.
+    changed settled => {
+        if self.expanded {
+            root.reveal();
+            opened.running = false;
             opened.running = true;
         }
     }
@@ -316,6 +527,14 @@ component GameLine inherits Rectangle {
                 overflow: elide;
             }
         }
+        // A preset of its own is named, so the games that differ show without opening each row.
+        if root.game.preset-name != "": VerticalLayout {
+            alignment: center;
+            Badge {
+                text: root.game.preset-name;
+                kind: 1;
+            }
+        }
         VerticalLayout {
             alignment: center;
             Badge {
@@ -347,7 +566,7 @@ component GameLine inherits Rectangle {
         // Its own height: as tall as the row, it spread its parts over the row and Remove fell below the clip.
         height: self.preferred-height;
         spacing: Tokens.space-3;
-        padding-bottom: root.game.removable ? Tokens.space-3 : 0;
+        padding-bottom: root.game.removable || root.game.preset >= 0 ? Tokens.space-3 : 0;
         visible: !root.game.header;
         opacity: root.expanded ? 1 : 0;
         animate opacity {
@@ -358,6 +577,30 @@ component GameLine inherits Rectangle {
             text: root.game.detail;
             wrap: word-wrap;
             vertical-alignment: top;
+        }
+        // Its own preset. Built only while the row is open: a closed row's controls must not take the pointer.
+        if root.game.preset >= 0 && root.expanded: VerticalLayout {
+            spacing: Tokens.space-2;
+            Caption {
+                text: "Preset for this game";
+            }
+            Segmented {
+                label: "Preset for this game";
+                small: true;
+                fill: Tokens.surface;
+                options: ["All games", "Low", "Medium", "High", "Custom"];
+                selected: root.game.preset;
+                picked(i) => {
+                    root.preset-picked(i);
+                }
+            }
+            if root.game.preset == 4: CustomFields {
+                compact: true;
+                preset: root.game.custom;
+                edited(p) => {
+                    root.custom-edited(p);
+                }
+            }
         }
         // A game added by hand can be taken off the list again; the game itself is not touched.
         if root.game.removable && root.expanded: HorizontalLayout {
@@ -388,6 +631,8 @@ component GamesPage inherits FocusScope {
     callback sort-picked(int);
     callback act(int);
     callback remove(int);
+    callback preset-picked(int, int);
+    callback custom-edited(int, CustomPreset);
     // Picks a game folder the Steam scan missed.
     callback add-game();
     // The window's margins around this page: the wheel scrolls the list from there too.
@@ -634,6 +879,12 @@ component GamesPage inherits FocusScope {
                             root.expanded = -1;
                             root.remove(game.id);
                         }
+                        preset-picked(p) => {
+                            root.preset-picked(game.id, p);
+                        }
+                        custom-edited(p) => {
+                            root.custom-edited(game.id, p);
+                        }
                     }
                 }
             }
@@ -781,6 +1032,10 @@ component Link inherits Rectangle {
 
 component SettingsPage inherits VerticalLayout {
     in-out property <bool> tint;
+    in-out property <bool> update-check;
+    // A newer version than this one, and its release page; "" when there is none or the check is off.
+    in property <string> update-version;
+    in property <string> update-url;
     in property <string> version;
     in property <bool> exporting;
     callback changed();
@@ -856,14 +1111,36 @@ component SettingsPage inherits VerticalLayout {
                 }
             }
         }
+        // The app's only network request; off, it makes none.
+        SwitchRow {
+            divider: true;
+            label: "Check for updates";
+            sub: root.update-check ? "Asks GitHub for the newest release when FoveaXR starts. Nothing is downloaded" : "Off: FoveaXR makes no network request";
+            on: root.update-check;
+            clicked => {
+                root.update-check = !root.update-check;
+                root.changed();
+            }
+        }
     }
     SectionHead {
         text: "About";
     }
     Group {
+        // A newer version is named here with the one button that leads to it.
         Row {
             label: "FoveaXR " + root.version;
-            sub: "Foveated rendering for any PC VR game";
+            sub: root.update-version != "" ? "Version " + root.update-version + " is out" : "Foveated rendering for any PC VR game";
+            if root.update-version != "": VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Get " + root.update-version;
+                    kind: 1;
+                    clicked => {
+                        root.open-url(root.update-url);
+                    }
+                }
+            }
         }
         LinkRow {
             divider: true;
@@ -883,12 +1160,10 @@ component SettingsPage inherits VerticalLayout {
                 root.open-url(url);
             }
         }
-        // FoveaXR never connects to the internet, so it cannot look for a new version itself: this opens the page
-        // that lists the newest one.
         LinkRow {
             divider: true;
-            label: "Check for updates";
-            sub: "The newest version and its checksums, in your browser";
+            label: "Downloads";
+            sub: "Every version and its checksums, in your browser";
             url: "https://everyvr.net/foveaxr/download";
             open(url) => {
                 root.open-url(url);
@@ -926,7 +1201,7 @@ component SettingsPage inherits VerticalLayout {
         LinkRow {
             divider: true;
             label: "Licence";
-            sub: "GPL-3.0, free and open source · no telemetry, no network";
+            sub: "GPL-3.0, free and open source · no account, no telemetry";
             url: "https://github.com/EncidXVII/FoveaXR/blob/main/LICENSE";
             open(url) => {
                 root.open-url(url);
@@ -942,7 +1217,11 @@ export component MainWindow inherits Window {
     in-out property <bool> enabled: true;
     in-out property <int> mode;
     in-out property <int> preset: 1;
+    in-out property <CustomPreset> custom: { inner: 22, mid: 35, mid-rate: 1, edge-rate: 1 };
     in-out property <bool> tint;
+    in-out property <bool> update-check: true;
+    in property <string> update-version;
+    in property <string> update-url;
     in property <float> saved-ms;
     in property <float> saved-pct;
     in property <bool> saved-valid;
@@ -969,6 +1248,9 @@ export component MainWindow inherits Window {
     callback sort-picked(int);
     callback game-action(int);
     callback game-remove(int);
+    callback game-preset(int, int);
+    callback game-custom(int, CustomPreset);
+    callback copy-preset(int);
     callback add-game();
 
     title: "FoveaXR";
@@ -1019,7 +1301,9 @@ export component MainWindow inherits Window {
                             colorize: Tokens.accent;
                             width: parent.width;
                             height: self.width;
-                            y: (parent.height - self.height) / 2;
+                            // Beside the wordmark the row is as tall as Anton's line box, whose capitals sit below
+                            // its middle: the mark comes down to their centre (0.18 of its size in the QA render).
+                            y: (parent.height - self.height) / 2 + (root.narrow ? 0px : parent.height * 0.18);
                         }
                     }
                     if !root.narrow: Text {
@@ -1036,6 +1320,7 @@ export component MainWindow inherits Window {
                     { label: "Settings", icon: Icons.setup },
                 ]: NavItem {
                     label: t.label;
+                    dot: i == 2 && root.update-version != "";
                     icon: t.icon;
                     compact: root.narrow;
                     on: i == root.tab;
@@ -1070,6 +1355,11 @@ export component MainWindow inherits Window {
                         enabled <=> root.enabled;
                         mode <=> root.mode;
                         preset <=> root.preset;
+                        custom <=> root.custom;
+                        narrow: root.narrow;
+                        copy-preset(i) => {
+                            root.copy-preset(i);
+                        }
                         saved-ms: root.saved-ms;
                         saved-pct: root.saved-pct;
                         saved-valid: root.saved-valid;
@@ -1110,6 +1400,12 @@ export component MainWindow inherits Window {
                         remove(id) => {
                             root.game-remove(id);
                         }
+                        preset-picked(id, p) => {
+                            root.game-preset(id, p);
+                        }
+                        custom-edited(id, p) => {
+                            root.game-custom(id, p);
+                        }
                         add-game => {
                             root.add-game();
                         }
@@ -1117,6 +1413,9 @@ export component MainWindow inherits Window {
                     if root.tab == 2: SettingsPage {
                         vertical-stretch: 0;
                         tint <=> root.tint;
+                        update-check <=> root.update-check;
+                        update-version: root.update-version;
+                        update-url: root.update-url;
                         version: root.version;
                         exporting: root.exporting;
                         changed => {

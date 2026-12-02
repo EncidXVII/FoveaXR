@@ -28,6 +28,9 @@ fn game(id: i32, name: &str, api: &str, badge: &str, kind: i32, action: &str) ->
         can_act,
         busy: false,
         removable: false,
+        preset: if can_act { 0 } else { -1 },
+        preset_name: "".into(),
+        custom: fov_ui::CustomPreset { inner: 22, mid: 35, mid_rate: 1, edge_rate: 1 },
     }
 }
 
@@ -88,6 +91,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     s.ui.set_saved_pct(31.0);
     s.ui.set_status("tower-win64-shipping.exe".into());
     save(&mut s, &out, "main")?;
+    // Custom: the ring picture beside its four values.
+    s.ui.set_preset(3);
+    save(&mut s, &out, "main_custom")?;
+    s.ui.set_preset(1);
     s.ui.set_enabled(false);
     s.ui.set_mode(1);
     s.ui.set_saved_valid(false);
@@ -104,6 +111,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     s.pointer(792.0, 542.0, offscreen::Pointer::Down);
     s.pointer(792.0, 542.0, offscreen::Pointer::Up);
     save(&mut s, &out, "games_row_open")?;
+    // A game with a custom preset of its own, its row open.
+    let mut own = sample();
+    own[1].preset = 4;
+    own[1].preset_name = "Custom".into();
+    own[1].custom = fov_ui::CustomPreset { inner: 18, mid: 28, mid_rate: 1, edge_rate: 1 };
+    s.ui.set_games(ModelRc::from(Rc::new(VecModel::from(own))));
+    s.pointer(400.0, ADDED_ROW_Y, offscreen::Pointer::Down);
+    s.pointer(400.0, ADDED_ROW_Y, offscreen::Pointer::Up);
+    save(&mut s, &out, "games_preset_open")?;
     s.ui.set_search("zzz".into());
     s.ui.set_games(ModelRc::from(Rc::new(VecModel::<GameRow>::default())));
     save(&mut s, &out, "games_no_results")?;
@@ -136,11 +152,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     s.ui.set_tab(2);
     s.ui.global::<Mode>().set_theme(3);
     save(&mut s, &out, "settings_sky")?;
+    // A newer version is out: named in About with its button, and a dot on Settings in the sidebar.
+    s.ui.set_update_version("0.5.0".into());
+    save(&mut s, &out, "settings_update")?;
 
     // A tall window: pages start at the top.
     let mut s = window(1200, 1100)?;
     s.ui.set_tab(2);
     save(&mut s, &out, "settings_tall")?;
+
+    // The whole Custom card, and the same in a compact window (no ring picture).
+    let mut s = window(880, 900)?;
+    s.ui.set_preset(3);
+    save(&mut s, &out, "main_custom_tall")?;
+    let mut s = window(560, 900)?;
+    s.ui.set_preset(3);
+    save(&mut s, &out, "main_custom_narrow")?;
 
     let mut s = window(560, 520)?;
     s.ui.set_tab(1);

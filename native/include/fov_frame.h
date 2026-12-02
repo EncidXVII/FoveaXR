@@ -43,6 +43,9 @@ uint32_t safety_reason(const std::string& exe_lower, uint32_t app_id, const std:
                        const std::string& anticheat_list, const std::string& native_list);
 // settings.toml: the keys the app writes. Unknown keys are ignored here (the app owns the file).
 void apply_settings_toml(const std::string& text, FovSettings& s, std::vector<std::string>* off_games);
+// The preset the app's Games page gives this game alone (`game_presets`), applied over `s`: only its rings change.
+// False when the game has none.
+bool apply_game_preset(const std::string& text, const std::string& exe_lower, FovSettings& s);
 // Whole file as text, "" if missing; a file in the app's settings folder.
 std::string read_text(const std::wstring& path);
 std::wstring appdata_file(const wchar_t* name);

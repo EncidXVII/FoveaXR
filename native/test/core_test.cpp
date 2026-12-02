@@ -25,6 +25,20 @@ static int g_failures = 0;
 
 static void presets() {
     FovSettings s;
+    // A custom preset and a game's own, as the app writes them.
+    const std::string toml = "enabled = true\nmode = \"eye\"\npreset = \"custom\"\ncustom = \"18 28 1x1 2x2\"\n"
+                             "game_presets = [\"Tower.exe=high\", \"a=b.exe=custom 12 40 2x2 4x4\", \"bad.exe=custom x\"]\n";
+    fov_settings_default(&s, FOV_PRESET_LOW);
+    fov::apply_settings_toml(toml, s, nullptr);
+    CHECK(s.preset == FOV_PRESET_CUSTOM && s.inner_deg == 18 && s.mid_deg == 28 && s.mode == FOV_MODE_EYE);
+    CHECK(s.rate[0] == FOV_RATE_1X1 && s.rate[1] == FOV_RATE_1X1 && s.rate[2] == FOV_RATE_2X2);
+    CHECK(fov::apply_game_preset(toml, "tower.exe", s) && s.preset == FOV_PRESET_HIGH && s.inner_deg == 15);
+    CHECK(s.mode == FOV_MODE_EYE);
+    CHECK(fov::apply_game_preset(toml, "a=b.exe", s) && s.inner_deg == 12 && s.mid_deg == 40 && s.rate[2] == FOV_RATE_4X4);
+    CHECK(fov::apply_game_preset(toml, "bad.exe", s) && s.preset == FOV_PRESET_MEDIUM && s.inner_deg == 22);
+    CHECK(!fov::apply_game_preset(toml, "other.exe", s) && s.inner_deg == 22);
+    fov::apply_settings_toml("preset = \"custom\"\ncustom = \"70 10 9x9 4x4\"\n", s, nullptr);
+    CHECK(s.inner_deg == 60 && s.mid_deg == 60 && s.rate[1] == FOV_RATE_2X2);
     fov_settings_default(&s, FOV_PRESET_LOW);
     CHECK(s.inner_deg == 30 && s.mid_deg == 45 && s.rate[2] == FOV_RATE_2X2);
     fov_settings_default(&s, FOV_PRESET_HIGH);
@@ -152,6 +166,37 @@ static void frame_rules() {
     write_settings(FOV_MODE_FIXED, FOV_PRESET_MEDIUM);
     core.begin_frame(fov, nullptr, FOV_GAZE_NONE);
     CHECK(core.foveating());
+
+    // A preset of this game's own, as the app saves it: the file first, then the shared settings. It replaces the
+    // rings of the preset for all games, follows each change, and goes when the game is given that preset again.
+    auto save_presets = [](const char* presets) {
+        wchar_t appdata[MAX_PATH];
+        GetEnvironmentVariableW(L"APPDATA", appdata, MAX_PATH);
+        const std::wstring dir = std::wstring(appdata) + L"/FoveaXR";
+        CreateDirectoryW(dir.c_str(), nullptr);
+        FILE* f = nullptr;
+        CHECK(_wfopen_s(&f, (dir + L"/settings.toml").c_str(), L"wb") == 0 && f);
+        if (!f) return;
+        std::fprintf(f, "enabled = true\npreset = \"medium\"\ngame_presets = [%s]\n", presets);
+        std::fclose(f);
+        write_settings(FOV_MODE_FIXED, FOV_PRESET_MEDIUM);
+    };
+    save_presets("\"other.exe=low\", \"FOV_Core_Test.exe=high\"");
+    core.begin_frame(fov, nullptr, FOV_GAZE_NONE);
+    core.tint_params(0, t);
+    CHECK(t[2] == 15 && t[3] == 22);
+    save_presets("\"fov_core_test.exe=custom 12 40 1x1 2x2\"");
+    core.begin_frame(fov, nullptr, FOV_GAZE_NONE);
+    core.tint_params(0, t);
+    CHECK(t[2] == 40 && t[3] > 180);  // full rate out to the middle ring's edge, then 2x2: yellow from 40, never red
+    save_presets("\"fov_core_test.exe=custom 12 40 2x2 4x4\"");
+    core.begin_frame(fov, nullptr, FOV_GAZE_NONE);
+    core.tint_params(0, t);
+    CHECK(t[2] == 12 && t[3] == 40);
+    save_presets("");
+    core.begin_frame(fov, nullptr, FOV_GAZE_NONE);
+    core.tint_params(0, t);
+    CHECK(t[2] == 22 && t[3] == 35);
 
     // Eye passes: an eye-sized colour target bound with depth of its size.
     core.set_eye_size(2000, 2200);

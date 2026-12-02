@@ -67,6 +67,11 @@ struct Core::State {
     bool seen = false;
     uint32_t seen_enabled = 0, seen_mode = 0;
     int slot = -1;
+    // This game's own preset (the app's Games page), read again whenever the app writes settings.
+    std::string exe;
+    uint32_t own_seq = ~0u;
+    bool own = false;
+    FovSettings own_set = {};
     FovStats stats = {};
     double ema[2] = {0, 0};  // [foveated]
     int ema_frames[2] = {0, 0};
@@ -99,6 +104,7 @@ bool Core::start(FovApi api) {
         if (reason == FOV_REASON_ACTIVE && g == exe) reason = FOV_REASON_GAME_OFF;
 
     snprintf(s_->stats.exe, sizeof(s_->stats.exe), "%s", exe.c_str());
+    s_->exe = exe;
     s_->stats.app_id = app_id;
     s_->stats.api = api;
     s_->stats.reason = reason;
@@ -153,6 +159,22 @@ void Core::begin_frame(const Fov fov[2], const float (*gaze_uv)[2], FovGazeSourc
     FovSettings set;
     if (fov_shm_read_settings(&set)) s_->settings = set;
     set = s_->settings;
+    // The app saves the file before it writes the shared settings, so the file is current when the counter moves.
+    // Without the app the counter stays 0 and the file is read once.
+    // (An odd counter is a write in progress: the even one that follows is read.)
+    if (uint32_t seq = fov_shm_settings_seq(); seq != s_->own_seq && !(seq & 1)) {
+        s_->own_seq = seq;
+        const bool had = s_->own;
+        const FovSettings before = s_->own_set;
+        s_->own = apply_game_preset(read_text(appdata_file(L"settings.toml")), s_->exe, s_->own_set);
+        if (s_->own != had || (s_->own && std::memcmp(&before, &s_->own_set, sizeof(before))))
+            fov_log(s_->own ? "preset of this game: %.0f / %.0f degrees" : "preset of this game: none, as all games",
+                    s_->own_set.inner_deg, s_->own_set.mid_deg);
+    }
+    if (s_->own) {
+        set.preset = s_->own_set.preset, set.inner_deg = s_->own_set.inner_deg, set.mid_deg = s_->own_set.mid_deg;
+        std::memcpy(set.rate, s_->own_set.rate, sizeof(set.rate));
+    }
     // What the user sets in the app applies: a mode or an A/B state left by a hotkey would keep this game deaf to
     // the app's switch and Mode until it restarts.
     if (s_->seen && (s_->seen_enabled != set.enabled || s_->seen_mode != set.mode)) {

@@ -34,7 +34,7 @@ Real games save less: how much depends on how much of their frame is pixel shadi
 |---|---|
 | **What it is** | Foveated rendering for PC VR games that have none: the edge of each eye's view is shaded at a lower rate than the centre, so the GPU does less work per frame |
 | **Use it for** | More frames per second or a higher resolution in SteamVR and OpenXR games, with no change to the game |
-| **Modes** | Fixed (every headset) and eye-tracked (experimental; headsets that share eye tracking with PC games, such as Steam Frame); presets Low, Medium, High |
+| **Modes** | Fixed (every headset) and eye-tracked (experimental; headsets that share eye tracking with PC games, such as Steam Frame); presets Low, Medium, High and Custom, for all games or per game |
 | **Games** | OpenXR games (all of them, through an API layer) and OpenVR games (per game, one click); Direct3D 11 and 12 |
 | **GPUs** | Direct3D 12: NVIDIA RTX 20 and newer, AMD RX 6000 and newer, Intel Arc. Direct3D 11: NVIDIA RTX 20 and newer |
 | **Platforms** | Windows 10 and 11; Linux with Proton (experimental, Direct3D 12 games) |
@@ -90,13 +90,17 @@ available**: Proton's NVAPI (dxvk-nvapi) has no D3D11 variable rate shading, and
 ## Use
 
 - **Foveation**: on / off, **Mode** (Fixed, or Eye-tracked where the headset shares eye tracking), **Preset** (Low,
-  Medium, High), and the GPU time saved in the running game. Changes apply to running games at once. The card
+  Medium, High, or Custom: your own ring sizes and shading rates, with a picture of one eye to scale), and the GPU
+  time saved in the running game. Changes apply to running games at once. The card
   names the running game and says what is true of it: foveated or not (and why not), Fixed or eye-tracked, and
   whether eye tracking reaches that game at all.
 - **Games**: your Steam VR games with their status, and any other VR game added by its folder with **Add game**. Search, filter (Enabled, OpenVR, OpenXR, Blocked), sort by name
-  or last played; arrow keys move, Enter runs the row's action, Space opens its explanation, `/` searches.
+  or last played; arrow keys move, Enter runs the row's action, Space opens its explanation, `/` searches. An opened row also sets a
+  **preset for that game** alone: the one for all games, Low, Medium, High or a custom one.
 - **Settings**: accent theme, **debug tint** (colours the coarse rings: yellow half rate, red quarter rate), and
-  **Export logs** (a zip on your desktop, for bug reports).
+  **Export logs** (a zip on your desktop, for bug reports), and **Check for updates**: at start the app asks GitHub
+  for the newest release and names a newer one with a link; nothing is downloaded. It is the app's only network
+  request, and with the switch off there is none.
 - In VR, on the keyboard: **Ctrl+F9** foveation off / on, to compare (the app then shows the saving), **Ctrl+F10**
   Off → Fixed → Eye-tracked.
 

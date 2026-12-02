@@ -26,6 +26,8 @@ int fov_shm_connect(void);
 
 /* Seqlock copies. Return 0 when not mapped, not initialised, of another version, or torn on every retry. */
 int fov_shm_read_settings(FovSettings* out);
+/* Changes each time the app writes settings; 0 when not mapped. */
+uint32_t fov_shm_settings_seq(void);
 int fov_shm_read_gaze(FovGaze* out);
 int fov_shm_write_gaze(const FovGaze* in);
 

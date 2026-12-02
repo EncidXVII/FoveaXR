@@ -12,6 +12,7 @@ mod settings;
 mod steam;
 mod tray;
 mod ui;
+mod update;
 
 use std::process::ExitCode;
 

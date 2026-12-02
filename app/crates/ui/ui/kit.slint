@@ -217,20 +217,27 @@ export component Segmented inherits Rectangle {
     in property <[string]> options;
     in property <int> selected;
     in property <string> label;
+    // The track: one step off whatever it lies on.
+    in property <brush> fill: Tokens.line;
+    // A control inside a row, not a section of its own: lower, and narrower cells.
+    in property <bool> small;
     callback picked(int);
     property <length> pad: 3px;
     property <length> cell: (self.width - 2 * self.pad) / max(1, root.options.length);
-    min-width: 72px * root.options.length;
-    height: Tokens.size-segment + 2 * self.pad;
+    property <length> cell-height: root.small ? 30px : Tokens.size-segment;
+    min-width: (root.small ? 56px : 72px) * root.options.length;
+    height: self.cell-height + 2 * self.pad;
     border-radius: Tokens.radius-control;
-    background: Tokens.line;
+    background: root.fill;
     accessible-role: tab-list;
     accessible-label: root.label;
+    // No highlight with nothing selected (selected -1): the cells are then plain buttons.
     Rectangle {
-        x: root.pad + root.selected * root.cell;
+        visible: root.selected >= 0;
+        x: root.pad + max(0, root.selected) * root.cell;
         y: root.pad;
         width: root.cell;
-        height: Tokens.size-segment;
+        height: root.cell-height;
         border-radius: Tokens.radius-small;
         background: Tokens.ink;
         animate x {
@@ -242,7 +249,7 @@ export component Segmented inherits Rectangle {
         x: root.pad + i * root.cell;
         y: root.pad;
         width: root.cell;
-        height: Tokens.size-segment;
+        height: root.cell-height;
         border-radius: Tokens.radius-small;
         property <bool> on: i == root.selected;
         accessible-role: tab;
@@ -276,6 +283,92 @@ export component Segmented inherits Rectangle {
     }
 }
 
+// One end of a Stepper: a minus or a plus drawn as bars, quiet at the end of its range.
+component StepButton inherits Rectangle {
+    in property <bool> plus;
+    in property <bool> enabled;
+    // On a selected list row (line fill) every shade is one step lighter than on a card.
+    in property <bool> on-line;
+    in property <string> label;
+    callback clicked();
+    width: 36px;
+    height: self.width;
+    border-radius: Tokens.radius-control;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        root.clicked();
+    }
+    background: !root.enabled ? transparent
+        : h.pressed ? (root.on-line ? Tokens.edge : Tokens.dim)
+        : h.has-hover ? (root.on-line ? Tokens.dim : Tokens.pressed)
+        : root.on-line ? Tokens.pressed : Tokens.line;
+    animate background {
+        duration: h.pressed ? 0ms : Motion.fast;
+        easing: ease-out;
+    }
+    Rectangle {
+        width: 12px;
+        height: 2.2px;
+        border-radius: 1.1px;
+        background: root.enabled ? Tokens.ink : Tokens.dim;
+    }
+    if root.plus: Rectangle {
+        width: 2.2px;
+        height: 12px;
+        border-radius: 1.1px;
+        background: root.enabled ? Tokens.ink : Tokens.dim;
+    }
+    h := Hit {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A whole number set one step at a time: minus, the value, plus (as the sibling apps set a goal).
+export component Stepper inherits HorizontalLayout {
+    in property <int> value;
+    in property <int> minimum;
+    in property <int> maximum;
+    in property <string> unit;
+    in property <string> label;
+    in property <bool> on-line;
+    callback changed(int);
+    spacing: Tokens.space-1;
+    alignment: end;
+    StepButton {
+        label: root.label + ": less";
+        on-line: root.on-line;
+        enabled: root.value > root.minimum;
+        clicked => {
+            root.changed(root.value - 1);
+        }
+    }
+    Text {
+        min-width: 48px;
+        text: root.value + root.unit;
+        color: Tokens.ink;
+        font-size: Tokens.type-body;
+        font-family: Tokens.font-body;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: text;
+        accessible-label: root.label + ": " + self.text;
+    }
+    StepButton {
+        plus: true;
+        label: root.label + ": more";
+        on-line: root.on-line;
+        enabled: root.value < root.maximum;
+        clicked => {
+            root.changed(root.value + 1);
+        }
+    }
+}
+
 // A settings row: label (and a quiet second line) on the left, its control on the right. Rows in a Group draw a
 // hairline between them.
 export component Row inherits Rectangle {
@@ -284,6 +377,8 @@ export component Row inherits Rectangle {
     in property <bool> divider;
     // A row that is one control (a switch) answers anywhere on it.
     in property <bool> clickable;
+    // No padding of its own: a line inside something that already has it.
+    in property <bool> flush;
     out property <bool> hovered: row-hit.has-hover;
     callback clicked();
     min-height: Tokens.size-row;
@@ -307,10 +402,10 @@ export component Row inherits Rectangle {
         }
     }
     HorizontalLayout {
-        padding-left: Tokens.space-5;
+        padding-left: root.flush ? 0 : Tokens.space-5;
         padding-right: self.padding-left;
-        padding-top: Tokens.space-2;
-        padding-bottom: Tokens.space-2;
+        padding-top: root.flush ? 0 : Tokens.space-2;
+        padding-bottom: self.padding-top;
         spacing: Tokens.space-3;
         VerticalLayout {
             alignment: center;

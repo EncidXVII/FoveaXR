@@ -5,7 +5,7 @@
 //! will be foveated first). Pure, so the list rules are tested without a window.
 
 use crate::openvr::State;
-use crate::settings::AppSettings;
+use crate::settings::{AppSettings, Custom, GamePreset};
 use crate::steam::{Block, Game};
 
 pub struct Entry {
@@ -57,6 +57,22 @@ pub struct Row {
     pub busy: bool,
     /// Added by hand and FoveaXR not in it: Remove from list is offered.
     pub removable: bool,
+    /// -1 no preset of its own can be set, 0 the one for all games, 1 Low, 2 Medium, 3 High, 4 Custom.
+    pub preset: i32,
+    /// "High", "Custom": named beside the status when the game has its own.
+    pub preset_name: &'static str,
+    /// What Custom shows for this game: its own values, else those it would start from.
+    pub custom: Custom,
+}
+
+/// What a game's Custom starts from: its own stock preset, else what all games run with now.
+pub fn custom_start(own: Option<GamePreset>, s: &AppSettings) -> Custom {
+    match own {
+        Some(GamePreset::Custom(c)) => c,
+        Some(GamePreset::Stock(p)) => Custom::of(p),
+        None if s.preset == fov_shm::preset::CUSTOM => s.custom,
+        None => Custom::of(s.preset),
+    }
 }
 
 /// Whether foveation will run in this game when it starts.
@@ -90,6 +106,7 @@ fn played(last: u64, now: u64) -> String {
 }
 
 fn row(id: usize, e: &Entry, s: &AppSettings, now: u64) -> Row {
+    let own = s.game_preset(&e.game.exes);
     let g = &e.game;
     let api = match (g.openvr.is_empty(), g.openxr) {
         (false, true) => "OpenVR + OpenXR",
@@ -224,6 +241,22 @@ fn row(id: usize, e: &Entry, s: &AppSettings, now: u64) -> Row {
         can_act,
         busy: e.busy,
         removable: g.added && e.vr != State::On,
+        // The core finds a game's preset by its exe name; a game we never run in has none.
+        preset: match own {
+            _ if g.block.is_some() || g.exes.is_empty() => -1,
+            None => 0,
+            Some(GamePreset::Stock(p)) => i32::try_from(p).map_or(2, |p| p + 1),
+            Some(GamePreset::Custom(_)) => 4,
+        },
+        preset_name: match own {
+            _ if g.block.is_some() => "",
+            Some(GamePreset::Stock(fov_shm::preset::LOW)) => "Low",
+            Some(GamePreset::Stock(fov_shm::preset::HIGH)) => "High",
+            Some(GamePreset::Stock(_)) => "Medium",
+            Some(GamePreset::Custom(_)) => "Custom",
+            None => "",
+        },
+        custom: custom_start(own, s),
     }
 }
 
@@ -241,6 +274,9 @@ fn header(name: &str) -> Row {
         can_act: false,
         busy: false,
         removable: false,
+        preset: -1,
+        preset_name: "",
+        custom: Custom::of(fov_shm::preset::MEDIUM),
     }
 }
 
@@ -282,10 +318,12 @@ pub fn rows(entries: &[Entry], s: &AppSettings, search: &str, filter: Filter, by
 /// "12 games · 3 foveated"
 pub fn note(entries: &[Entry], s: &AppSettings) -> String {
     let on = entries.iter().filter(|e| foveated(e, s)).count();
+    let own = entries.iter().filter(|e| e.game.block.is_none() && s.game_preset(&e.game.exes).is_some()).count();
+    let own = if own == 0 { String::new() } else { format!(" · {own} with its own preset") };
     match entries.len() {
         0 => String::new(),
-        1 => format!("1 game · {on} foveated"),
-        n => format!("{n} games · {on} foveated"),
+        1 => format!("1 game · {on} foveated{own}"),
+        n => format!("{n} games · {on} foveated{own}"),
     }
 }
 

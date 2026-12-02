@@ -105,6 +105,10 @@ extern "C" int fov_shm_read_settings(FovSettings* out) {
     return usable() && read_block(g_shm->settings_seq, g_shm->settings, out);
 }
 
+extern "C" uint32_t fov_shm_settings_seq(void) {
+    return usable() ? seq(g_shm->settings_seq).load(std::memory_order_acquire) : 0;
+}
+
 extern "C" int fov_shm_read_gaze(FovGaze* out) { return usable() && read_block(g_shm->gaze_seq, g_shm->gaze, out); }
 
 extern "C" int fov_shm_write_gaze(const FovGaze* in) {
