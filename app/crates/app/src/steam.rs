@@ -170,6 +170,8 @@ fn inspect(dir: &Path, game: &mut Game) {
         let mod_folder = folder.contains("bepinex")
             || folder.contains("portxr")
             || entries.iter().any(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case("portxr"));
+        let extras =
+            ["redist", "installer", "prereq", "directx", "dotnet", "easyanticheat"].iter().any(|x| folder.contains(x));
         for e in entries {
             visited += 1;
             if visited > 50_000 {
@@ -189,12 +191,16 @@ fn inspect(dir: &Path, game: &mut Game) {
                 } else {
                     own = true;
                 }
-            // An Unreal game runs as <Project>\Binaries\Win64\<Project>-Win64-Shipping.exe, deeper than the others:
-            // without it, Turn off and the lists would name only the small launcher at the top.
-            } else if (depth <= 1 || name.ends_with("-shipping.exe"))
+            // Many games run from deeper than their top folder (Unreal's <Project>\Binaries\Win64, a bin\x64, a
+            // Products\<name>): without those, Turn off and a game's own preset would name only the launcher at the
+            // top and never match the game. Installers and runtimes that ship along are left out: several games
+            // carry the same ones, and would then share a switch.
+            } else if (depth <= 1 || name.ends_with("-shipping.exe") || !(extras || bundled(&name)))
                 && name.ends_with(".exe")
                 && !name.contains("crash")
                 && !name.starts_with("unins")
+                // A name once: games keep the same exe in two folders (a 32-bit and a 64-bit one).
+                && !game.exes.contains(&name)
             {
                 game.exes.push(name);
             }
@@ -202,6 +208,25 @@ fn inspect(dir: &Path, game: &mut Game) {
     }
     game.openxr = own || modded;
     game.vr_mod = modded && !own;
+}
+
+/// An exe that came along with a game and is not the game: a setup, a runtime, a helper process.
+fn bundled(name: &str) -> bool {
+    [
+        "setup",
+        "install",
+        "redist",
+        "dxwebsetup",
+        "helper",
+        "launcher",
+        "updater",
+        "report",
+        "handler",
+        "cefprocess",
+        "subprocess",
+    ]
+    .iter()
+    .any(|x| name.contains(x))
 }
 
 /// App ids Steam itself lists as VR overlays (`steam.overlay.<id>` in its config\steamapps.vrmanifest): tools drawn
@@ -382,7 +407,10 @@ mod tests {
     }
 
     fn inspected(files: &[&str]) -> Game {
-        let dir = std::env::temp_dir().join(format!("fov-inspect-{}-{}", std::process::id(), files.len()));
+        // One folder per call: tests run side by side, and two with as many files shared one.
+        static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("fov-inspect-{}-{call}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         for f in files {
             let p = dir.join(f);
@@ -406,6 +434,21 @@ mod tests {
         inspect(&dir, &mut game);
         let _ = std::fs::remove_dir_all(&dir);
         game
+    }
+
+    #[test]
+    fn a_game_that_runs_from_a_deep_folder_is_named_without_what_ships_beside_it() {
+        let game = inspected(&[
+            "Launcher.exe",
+            "Products/elite-64/Game64.exe",
+            "Products/elite-32/Game64.exe",
+            "Products/elite-64/CrashReporter.exe",
+            "_CommonRedist/vcredist/2019/VC_redist.x64.exe",
+            "Engine/Extras/Setup/UE4PrereqSetup_x64.exe",
+        ]);
+        let mut exes = game.exes;
+        exes.sort();
+        assert_eq!(exes, ["game64.exe", "launcher.exe"]);
     }
 
     #[test]
