@@ -1098,7 +1098,7 @@ component SettingsPage inherits VerticalLayout {
         Row {
             divider: true;
             label: "Logs";
-            sub: "A zip on your desktop, for bug reports";
+            sub: "One file on your desktop, for bug reports";
             VerticalLayout {
                 alignment: center;
                 Button {
@@ -1145,7 +1145,7 @@ component SettingsPage inherits VerticalLayout {
         LinkRow {
             divider: true;
             label: "Report a problem";
-            sub: "Export logs above and attach the zip to your report";
+            sub: "Export logs above and attach the file to your report";
             url: "https://github.com/EncidXVII/FoveaXR/issues/new/choose";
             open(url) => {
                 root.open-url(url);
