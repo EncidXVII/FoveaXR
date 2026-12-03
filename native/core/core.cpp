@@ -56,7 +56,7 @@ struct Core::State {
     FovSettings settings = {};
     Rings rings = {};
     bool tracked = false;
-    std::atomic<bool> fove{false}, tint{false}, disabled{false}, eye_mode{false};
+    std::atomic<bool> fove{false}, tint{false}, disabled{false}, eye_mode{false}, flip_v{false};
     std::atomic<uint64_t> frame{0}, version{1}, binds{0}, skips{0}, uncertain{0}, passes{0};
     std::atomic<uint32_t> eye_w{0}, eye_h{0}, layout{FOV_LAYOUT_UNKNOWN};
     std::shared_mutex eyes_m;
@@ -221,6 +221,7 @@ void Core::begin_frame(const Fov fov[2], const float (*gaze_uv)[2], FovGazeSourc
     s_->eye_mode = mode == FOV_MODE_EYE;
 
     Rings r = {};
+    r.flip_v = s_->flip_v;
     bool tracked = mode == FOV_MODE_EYE && have_gaze;
     for (int e = 0; e < 2; ++e) {
         r.fov[e] = fov[e];
@@ -234,7 +235,8 @@ void Core::begin_frame(const Fov fov[2], const float (*gaze_uv)[2], FovGazeSourc
         std::lock_guard lock(s_->m);
         const Rings& o = s_->rings;
         bool moved = std::memcmp(o.fov, r.fov, sizeof(r.fov)) || o.inner_deg != r.inner_deg ||
-                     o.mid_deg != r.mid_deg || std::memcmp(o.rate, r.rate, sizeof(r.rate));
+                     o.mid_deg != r.mid_deg || std::memcmp(o.rate, r.rate, sizeof(r.rate)) ||
+                     o.flip_v != r.flip_v;
         for (int e = 0; e < 2; ++e)
             for (int i = 0; i < 2; ++i) moved |= std::fabs(o.focus[e][i] - r.focus[e][i]) > kFocusEpsilon;
         if (moved) {
@@ -275,6 +277,11 @@ void Core::set_layout(FovLayout layout) {
     std::lock_guard lock(s_->m);
     s_->stats.layout = layout;
     fov_log("layout: %s", layout == FOV_LAYOUT_ARRAY ? "texture array" : layout == FOV_LAYOUT_WIDE ? "double wide" : "separate");
+}
+
+void Core::set_flip_v(bool flipped) {
+    if (s_->flip_v.exchange(flipped) == flipped) return;
+    fov_log("eye images: %s", flipped ? "upside down (texture bounds vMin > vMax), pattern mirrored" : "upright");
 }
 
 void Core::register_eye_image(const void* resource, int eye) {
@@ -348,6 +355,8 @@ void Core::tint_params(int eye, float out[8]) const {
     }
     out[0] = r.focus[eye][0], out[1] = r.focus[eye][1], out[2] = yellow, out[3] = red;
     out[4] = r.fov[eye].l, out[5] = r.fov[eye].r, out[6] = r.fov[eye].u, out[7] = r.fov[eye].d;
+    // An upside-down image: the tint's rows run from the bottom of the view, and so does its focus.
+    if (r.flip_v) out[1] = 1 - out[1], out[6] = r.fov[eye].d, out[7] = r.fov[eye].u;
 }
 
 void Core::gpu_ms(double ms, bool foveated) {

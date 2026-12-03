@@ -8,6 +8,7 @@
 #include <cstring>
 #include <limits>
 #include <string>
+#include <vector>
 #include "fov_core.h"
 #include "fov_d3d12.h"
 #include "fov_frame.h"
@@ -220,6 +221,40 @@ static void frame_rules() {
     CHECK(!core.classify(nullptr, 1920, 1200, 1920, 1200).eye);   // a desktop view
 }
 
+// A game that draws its eye images upside down (OpenVR texture bounds vMin > vMax): the rate pattern is the upright
+// one mirrored, and the tint's focus and rows follow.
+static void flipped_images() {
+    fov::Rings g = {};
+    g.fov[0] = g.fov[1] = {-1.0f, 1.0f, 0.8f, -1.2f};
+    for (int e = 0; e < 2; ++e) g.focus[e][0] = 0.5f, g.focus[e][1] = 0.25f;  // above the centre
+    g.inner_deg = 10, g.mid_deg = 20;
+    g.rate[0] = FOV_RATE_1X1, g.rate[1] = FOV_RATE_2X2, g.rate[2] = FOV_RATE_4X4;
+    std::vector<uint8_t> up, down;
+    const uint32_t size = 256, tile = 16, n = size / tile;
+    fov::build_pattern(g, fov::Target::Left, size, size, tile, up);
+    g.flip_v = true;
+    fov::build_pattern(g, fov::Target::Left, size, size, tile, down);
+    bool mirrored = up.size() == down.size() && up != down;
+    for (uint32_t y = 0; mirrored && y < n; ++y)
+        for (uint32_t x = 0; x < n; ++x) mirrored &= down[y * n + x] == up[(n - 1 - y) * n + x];
+    CHECK(mirrored);
+    CHECK(up[(n / 4) * n + n / 2] == FOV_RATE_1X1 && down[(3 * n / 4) * n + n / 2] == FOV_RATE_1X1);
+
+    auto& core = fov::Core::get();
+    const fov::Fov fov[2] = {{-1.2f, 0.8f, 1.0f, -1.1f}, {-0.8f, 1.2f, 1.0f, -1.1f}};
+    const float gaze[2][2] = {{0.3f, 0.4f}, {0.7f, 0.45f}};
+    float t[8];
+    write_settings(FOV_MODE_EYE, FOV_PRESET_MEDIUM);
+    core.set_flip_v(true);
+    core.begin_frame(fov, gaze, FOV_GAZE_TEST);
+    core.tint_params(1, t);
+    CHECK(close_to(t[0], 0.7f) && close_to(t[1], 0.55f) && t[6] == -1.1f && t[7] == 1.0f);
+    core.set_flip_v(false);
+    core.begin_frame(fov, gaze, FOV_GAZE_TEST);
+    core.tint_params(1, t);
+    CHECK(close_to(t[1], 0.45f) && t[6] == 1.0f && t[7] == -1.1f);
+}
+
 int main() {
     // Nothing of the PC it runs on: its own shared memory, no settings file, its own log.
     wchar_t temp[MAX_PATH];
@@ -237,6 +272,7 @@ int main() {
     shm_round_trip();
     backend_rules();
     frame_rules();
+    flipped_images();
     std::printf("%s (%d failures)\n", g_failures ? "FAILED" : "ok", g_failures);
     return g_failures;
 }

@@ -36,6 +36,9 @@ struct Rings {
     float focus[2][2];
     float inner_deg, mid_deg;
     uint32_t rate[3];
+    // The eye images are upside down in their textures (a game that says so in its texture bounds, vMin > vMax):
+    // the pattern is mirrored vertically to match.
+    bool flip_v = false;
 };
 void build_pattern(const Rings& rings, Target t, uint32_t w, uint32_t h, uint32_t tile, std::vector<uint8_t>& out);
 // Exe and folder checks of SPEC 8; returns FOV_REASON_ACTIVE or why not. `lists` holds the profile lists' text.
@@ -97,6 +100,9 @@ public:
 
     void set_eye_size(uint32_t w, uint32_t h);
     void set_layout(FovLayout layout);
+    // The game draws its eye images upside down (OpenVR texture bounds with vMin > vMax, as Unity's built-in VR
+    // submits them on Direct3D): the rate pattern and the tint are mirrored to match.
+    void set_flip_v(bool flipped);
     void register_eye_image(const void* resource, int eye);  // 0 left, 1 right, 2 both (array)
 
     struct Bind {

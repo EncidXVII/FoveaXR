@@ -44,6 +44,7 @@ void build_pattern(const Rings& g, Target t, uint32_t w, uint32_t h, uint32_t ti
                 best = std::fmax(best, d[0] * focus_dir[eye][0] + d[1] * focus_dir[eye][1] + d[2] * focus_dir[eye][2]);
             };
             float v = py / h;
+            if (g.flip_v) v = 1.0f - v;
             switch (t) {
             case Target::Left: test(0, px / w, v); break;
             case Target::Right: test(1, px / w, v); break;
