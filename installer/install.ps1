@@ -8,7 +8,20 @@ $source = $PSScriptRoot
 $target = Join-Path $env:LOCALAPPDATA "Programs\FoveaXR"
 $menu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
 
-Get-Process FoveaXR -ErrorAction SilentlyContinue | Stop-Process -Force
+$running = Get-Process FoveaXR -ErrorAction SilentlyContinue
+$running | Stop-Process -Force -PassThru | Wait-Process -Timeout 5 -ErrorAction SilentlyContinue
+# A running VR game holds the layer's DLLs. Checked before anything is copied: stopping half-way would leave new
+# files beside old ones. Held means a sharing violation on asking to write (a loaded DLL gives one); a read-only
+# file, or one a scanner is reading, is not held.
+$held = Get-ChildItem $target -Filter *.dll -ErrorAction SilentlyContinue | Where-Object {
+    try { [IO.File]::Open($_.FullName, 'Open', 'Write', 'ReadWrite').Close(); $false } catch [IO.IOException] { $true } catch { $false }
+}
+if ($held) {
+    $old = Join-Path $target "FoveaXR.exe"
+    if ($running -and (Test-Path $old)) { Start-Process $old }
+    Write-Host "A VR game (or SteamVR) is running and holds FoveaXR's files, so nothing was changed. Close it, then run the installer again."
+    exit 1
+}
 New-Item -ItemType Directory -Force $target | Out-Null
 Copy-Item -Recurse -Force (Join-Path $source "*") $target
 & (Join-Path $target "register-layer.ps1") -Manifest (Join-Path $target "fov_openxr_layer.json")
