@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.1 - 2026-12-03
+
+- **Turn off** and a game's own preset now reach games that run from a subfolder (a `bin\x64`, a
+  `Products\<name>`, Resonite's renderer): the app named only the exes at the top of the game's folder, and the
+  running one never matched. Installers and helper programs that ship with a game are left out.
+- Games whose exe name has letters outside English (accents, Cyrillic, Chinese, Japanese) match their **Turn off**
+  switch and their preset. The name was cut to one byte per letter inside the game.
+- The installer changes nothing while a running game holds FoveaXR's files, and says to close it. It stopped
+  half-way, with new files beside old ones.
+- The uninstaller says when a running game kept some files from being deleted, instead of "removed", and works when
+  started from inside its own folder.
+- Settings: the Logs row says "file", not "zip". On Linux it is a `.tar.gz`.
+
 ## 0.5.0 - 2026-12-02
 
 - **Custom preset.** Preset has a fourth choice beside Low, Medium and High: where full detail ends, where the
