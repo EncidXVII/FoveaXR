@@ -89,8 +89,12 @@ bool Core::start(FovApi api) {
     wchar_t path[MAX_PATH];
     std::wstring exe_path(path, GetModuleFileNameW(nullptr, path, MAX_PATH));
     std::wstring exe_dir = exe_path.substr(0, exe_path.find_last_of(L"\\/"));
-    std::string exe;
-    for (wchar_t c : exe_path.substr(exe_dir.size() + 1)) exe += (char)towlower(c);
+    // Lowercase UTF-8, as the app writes exe names into settings.toml: cut to one byte per character, a name
+    // outside ASCII never matched its own Turn off switch or preset.
+    std::wstring wide = exe_path.substr(exe_dir.size() + 1);
+    CharLowerBuffW(wide.data(), (DWORD)wide.size());
+    std::string exe(WideCharToMultiByte(CP_UTF8, 0, wide.data(), (int)wide.size(), nullptr, 0, nullptr, nullptr), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide.data(), (int)wide.size(), exe.data(), (int)exe.size(), nullptr, nullptr);
     char id[16] = "0";
     GetEnvironmentVariableA("SteamAppId", id, sizeof(id));  // set by Steam for the games it starts
     uint32_t app_id = (uint32_t)strtoul(id, nullptr, 10);
