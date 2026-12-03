@@ -16,7 +16,7 @@ foveation for every headset, eye-tracked (experimental) for Steam Frame and othe
 
 **[Download the latest release](https://github.com/EncidXVII/FoveaXR/releases/latest)** · [Guides and help on everyvr.net](https://everyvr.net/foveaxr) · [Discord](https://discord.gg/WkzGQwu2kz) · [Supported GPUs and games](#supported) · [Common questions](#common-questions) · [Limits](#limits)
 
-> **Status: early access (0.4), fixed foveation on Windows.** Eye-tracked mode and the Linux build are
+> **Status: early access (0.5), fixed foveation on Windows.** Eye-tracked mode and the Linux build are
 > experimental. Game reports (what a game saved, or that it saved nothing) are what it needs most:
 > see [Status and help wanted](#status-and-help-wanted).
 
@@ -40,7 +40,7 @@ Real games save less: how much depends on how much of their frame is pixel shadi
 | **Platforms** | Windows 10 and 11; Linux with Proton (experimental, Direct3D 12 games) |
 | **Safe to try** | Never runs in anti-cheat games; uninstall puts every game file back |
 | **Price** | Free. No account, no telemetry |
-| **Status** | Early access (0.4): fixed foveation on Windows; eye-tracked mode and Linux are experimental; game reports wanted |
+| **Status** | Early access (0.5): fixed foveation on Windows; eye-tracked mode and Linux are experimental; game reports wanted |
 | **License** | Open source, `GPL-3.0-or-later`, © 2026 EncidXVII |
 
 ## Install (Windows)
@@ -139,7 +139,7 @@ after **Enable**).
 
 ## Status and help wanted
 
-FoveaXR is in early access (0.4). Where each part stands, and what moves it forward:
+FoveaXR is in early access (0.5). Where each part stands, and what moves it forward:
 
 | Area | Where it stands | What helps |
 |---|---|---|
