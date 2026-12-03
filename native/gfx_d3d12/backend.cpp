@@ -130,6 +130,7 @@ struct RateImage {
     bool ready[3] = {};
     UINT64 done_at[3] = {};
     UINT tw = 0, th = 0, pitch = 0;
+    UINT64 stride = 0;  // bytes from one of the three copies in `upload` to the next
     int cur = -1;
     uint64_t version = 0;
     uint8_t* mapped = nullptr;
@@ -152,9 +153,11 @@ ID3D12Resource* image(Target t, UINT w, UINT h) {
     if (!img.upload) {
         img.tw = (w + g_tile - 1) / g_tile, img.th = (h + g_tile - 1) / g_tile;
         img.pitch = (img.tw + 255) & ~255u;
+        // Each copy starts on a 512-byte boundary, as Direct3D 12 asks of a placed footprint.
+        img.stride = (UINT64(img.pitch) * img.th + 511) & ~UINT64(511);
         D3D12_HEAP_PROPERTIES def = {D3D12_HEAP_TYPE_DEFAULT}, up = {D3D12_HEAP_TYPE_UPLOAD};
         D3D12_RESOURCE_DESC td = {D3D12_RESOURCE_DIMENSION_TEXTURE2D, 0, img.tw, img.th, 1, 1, DXGI_FORMAT_R8_UINT, {1, 0}};
-        D3D12_RESOURCE_DESC bd = {D3D12_RESOURCE_DIMENSION_BUFFER, 0, UINT64(img.pitch) * img.th * 3, 1, 1, 1,
+        D3D12_RESOURCE_DESC bd = {D3D12_RESOURCE_DIMENSION_BUFFER, 0, img.stride * 3, 1, 1, 1,
                                   DXGI_FORMAT_UNKNOWN, {1, 0}, D3D12_TEXTURE_LAYOUT_ROW_MAJOR};
         for (auto& tex : img.tex)
             if (FAILED(g_device->CreateCommittedResource(&def, D3D12_HEAP_FLAG_NONE, &td, D3D12_RESOURCE_STATE_COPY_DEST,
@@ -174,7 +177,7 @@ ID3D12Resource* image(Target t, UINT w, UINT h) {
         Core::get().pattern(t, w, h, g_tile, g_bytes);
         for (UINT y = 0; y < img.th; ++y)
             for (UINT x = 0; x < img.tw; ++x)
-                img.mapped[(size_t(slot) * img.th + y) * img.pitch + x] = d3d12_rate(g_bytes[size_t(y) * img.tw + x]);
+                img.mapped[size_t(slot) * img.stride + size_t(y) * img.pitch + x] = d3d12_rate(g_bytes[size_t(y) * img.tw + x]);
         t_inside = true;
         List* l = begin_ours();
         ID3D12Resource* tex = img.tex[slot].Get();
@@ -184,7 +187,7 @@ ID3D12Resource* image(Target t, UINT w, UINT h) {
         }
         D3D12_TEXTURE_COPY_LOCATION dst = {tex, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX};
         D3D12_TEXTURE_COPY_LOCATION src = {img.upload.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT};
-        src.PlacedFootprint = {UINT64(img.pitch) * img.th * slot, {DXGI_FORMAT_R8_UINT, img.tw, img.th, 1, img.pitch}};
+        src.PlacedFootprint = {img.stride * slot, {DXGI_FORMAT_R8_UINT, img.tw, img.th, 1, img.pitch}};
         l->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
         auto b = transition(tex, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_SHADING_RATE_SOURCE);
         l->ResourceBarrier(1, &b);
@@ -197,13 +200,16 @@ ID3D12Resource* image(Target t, UINT w, UINT h) {
     return img.tex[img.cur].Get();
 }
 
-// Eye-pass GPU time: a timestamp pair around each eye pass, resolved in the same list, read 3 frames later.
+// Eye-pass GPU time: a timestamp pair around each eye pass, written in the game's lists. The pairs are resolved two
+// frames later in our own list and read a frame after that. Never in the game's list: a Unity 6 game on Direct3D 12
+// lost its device to a resolve recorded there (it ends the frame with "Device failed" and the game closes).
 constexpr UINT kFrames = 4, kPerFrame = 512;
 struct FrameTimes {
     uint64_t frame = 0;
     bool foveated = false;
     std::atomic<UINT> next{0};
     std::vector<UINT> done;
+    size_t resolved = 0;  // how many of `done` were resolved, so are worth reading
 };
 std::mutex g_time_m;
 FrameTimes g_frames[kFrames];
@@ -217,10 +223,11 @@ int frame_slot() {  // g_time_m held
     uint64_t f = Core::get().frame();
     if (g_frames[g_cur].frame != f) {
         g_cur = (g_cur + 1) % kFrames;
-        FrameTimes& old = g_frames[g_cur];  // 3 frames back: its lists ran by now
-        if (old.frame && !old.done.empty()) {
+        FrameTimes& old = g_frames[g_cur];  // 3 frames back: resolved a frame ago
+        if (old.frame && old.resolved) {
             UINT64 sum = 0;
-            for (UINT i : old.done) {
+            for (size_t n = 0; n < old.resolved; ++n) {
+                UINT i = old.done[n];
                 UINT64 a = g_stamps[g_cur * kPerFrame + i], b = g_stamps[g_cur * kPerFrame + i + 1];
                 if (b > a && (b - a) / g_freq < 0.1) sum += b - a;
             }
@@ -228,6 +235,22 @@ int frame_slot() {  // g_time_m held
         }
         old.frame = f, old.foveated = Core::get().foveating(), old.next = 0;
         old.done.clear();
+        old.resolved = 0;
+        // 2 frames back: its lists ran by now, so its pairs are written. They are resolved here, in our own list.
+        int at = (g_cur + 2) % kFrames;
+        FrameTimes& ran = g_frames[at];
+        if (ran.frame && !ran.done.empty()) {
+            std::lock_guard ours(g_ours.m);
+            t_inside = true;
+            List* l = begin_ours();
+            for (UINT i : ran.done) {
+                UINT base = at * kPerFrame + i;
+                l->ResolveQueryData(g_heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, base, 2, g_readback.Get(), UINT64(base) * 8);
+            }
+            submit_ours();
+            t_inside = false;
+            ran.resolved = ran.done.size();
+        }
     }
     return g_cur;
 }
@@ -269,7 +292,6 @@ void span(List* list, ListState& s, bool eye) {
     } else {
         UINT base = s.span_slot * kPerFrame + s.span;
         list->EndQuery(g_heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, base + 1);
-        list->ResolveQueryData(g_heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, base, 2, g_readback.Get(), UINT64(base) * 8);
         if (g_frames[s.span_slot].frame == s.span_frame) g_frames[s.span_slot].done.push_back(s.span);
         s.span_slot = -1;
     }

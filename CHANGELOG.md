@@ -2,6 +2,9 @@
 
 ## 0.5.1 - 2026-12-03
 
+- Direct3D 12: a Unity 6 game no longer loses its graphics device and closes a few seconds into VR ("Device
+  failed" in its log). FoveaXR timed the eye passes with a command the game's own command list could not take;
+  it now runs in FoveaXR's own. Seen in a Unity 6.3 game played through PortXR. The "GPU saved" figure is unchanged.
 - **Turn off** and a game's own preset now reach games that run from a subfolder (a `bin\x64`, a
   `Products\<name>`, Resonite's renderer): the app named only the exes at the top of the game's folder, and the
   running one never matched. Installers and helper programs that ship with a game are left out.
