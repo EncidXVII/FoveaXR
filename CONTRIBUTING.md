@@ -32,6 +32,10 @@ runs the fixtures under SteamVR's null driver and puts your SteamVR settings bac
 
 The README's pictures come from the real UI: `cargo run -p fov-ui --example qa -- docs/img`.
 
+Debug builds carry line numbers only (`[profile.dev]` in `Cargo.toml`), which keeps `target/debug` from growing to
+tens of gigabytes. To inspect variables in a debugger, set `debug = true` there for that session and do not commit
+it.
+
 ## Rules for the code that runs inside games
 
 - Any failure leaves the game untouched: no hook, no rate image, plain pass-through.
