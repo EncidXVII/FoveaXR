@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.2 - 2026-12-06
+
+- Direct3D 11 games that draw both eyes into one layered texture (Unity's single-pass instanced, as in Vertigo 2)
+  are foveated in both eyes, each around its own centre. One eye was shaded coarsely all over and the other hardly
+  at all, and the saving was smaller than it should be.
+- In those games the debug tint shows on both eyes. It was painted twice on the left one.
+
 ## 0.5.1 - 2026-12-03
 
 - Direct3D 12: a Unity 6 game no longer loses its graphics device and closes a few seconds into VR ("Device
