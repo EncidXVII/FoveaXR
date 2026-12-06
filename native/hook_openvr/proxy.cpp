@@ -137,12 +137,15 @@ void submitted(vr::EVREye eye, const vr::Texture_t* t, const vr::VRTextureBounds
     float bu = 1, bv = 1;
     if (bounds) bu = std::fabs(bounds->uMax - bounds->uMin), bv = std::fabs(bounds->vMax - bounds->vMin);
     bool wide = bu < 0.75f;  // each eye a half of one texture
+    // One texture of two slices, submitted once per eye (Unity's single-pass instanced): slice = eye.
+    bool array = false;
     UINT w = 0, h = 0;
     if (t->eType == vr::TextureType_DirectX) {
         auto* tex = static_cast<ID3D11Texture2D*>(t->handle);
         D3D11_TEXTURE2D_DESC d;
         tex->GetDesc(&d);
         w = d.Width, h = d.Height;
+        array = d.ArraySize > 1;
         if (!installed) {
             installed = true;
             ID3D11Device* dev = nullptr;
@@ -153,12 +156,13 @@ void submitted(vr::EVREye eye, const vr::Texture_t* t, const vr::VRTextureBounds
         if (core.tint()) {
             RECT r = {LONG(bounds ? bounds->uMin * w : 0), LONG(bounds ? bounds->vMin * h : 0),
                       LONG(bounds ? bounds->uMax * w : w), LONG(bounds ? bounds->vMax * h : h)};
-            fov::d3d11::tint(tex, d.Format, eye, r, 0);
+            fov::d3d11::tint(tex, d.Format, eye, r, array ? eye : 0);
         }
     } else if (t->eType == vr::TextureType_DirectX12) {
         auto* data = static_cast<const vr::D3D12TextureData_t*>(t->handle);
         D3D12_RESOURCE_DESC d = data->m_pResource->GetDesc();
         w = (UINT)d.Width, h = d.Height;
+        array = d.DepthOrArraySize > 1;
         if (!installed) {
             installed = true;
             ID3D12Device* dev = nullptr;
@@ -174,12 +178,12 @@ void submitted(vr::EVREye eye, const vr::Texture_t* t, const vr::VRTextureBounds
         }
         return;
     }
-    core.set_layout(wide ? FOV_LAYOUT_WIDE : FOV_LAYOUT_SEPARATE);
+    core.set_layout(wide ? FOV_LAYOUT_WIDE : array ? FOV_LAYOUT_ARRAY : FOV_LAYOUT_SEPARATE);
     core.set_eye_size(UINT(w * bu + 0.5f), UINT(h * bv + 0.5f));
     if (!wide) core.register_eye_image(t->eType == vr::TextureType_DirectX12
                                            ? static_cast<const vr::D3D12TextureData_t*>(t->handle)->m_pResource
                                            : t->handle,
-                                       eye);
+                                       array ? 2 : eye);
 }
 
 // --- compositor wrapping: C++ interfaces (vtable slots) and FnTable (the C API Unity uses) --------------------

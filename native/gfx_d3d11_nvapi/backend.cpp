@@ -40,6 +40,8 @@ struct RateImage {
     ComPtr<ID3D11NvShadingRateResourceView> view;
     uint64_t version = 0;
 };
+// Keyed by target, or by kArray for the two-slice image of a texture-array eye target.
+constexpr int kArray = 100;
 std::map<std::tuple<int, UINT, UINT>, RateImage> g_images;
 ID3D11NvShadingRateResourceView* g_bound = nullptr;
 std::vector<uint8_t> g_bytes;
@@ -90,26 +92,32 @@ void set_vrs(ID3D11NvShadingRateResourceView* view) {
     g_bound = view;
 }
 
-ID3D11NvShadingRateResourceView* image(Target t, UINT w, UINT h) {
-    RateImage& img = g_images[{(int)t, w, h}];
+// `array`: both slices of a texture-array eye target are bound at once (single-pass instanced). The rate image is
+// then an array too, slice = eye: a plain 2D one there shaded Vertigo 2's left eye coarsely all over and its right
+// eye hardly at all.
+ID3D11NvShadingRateResourceView* image(Target t, UINT w, UINT h, bool array) {
+    RateImage& img = g_images[{array ? kArray : (int)t, w, h}];
     UINT tw = (w + g_tile - 1) / g_tile, th = (h + g_tile - 1) / g_tile;
     if (!img.texture) {
-        D3D11_TEXTURE2D_DESC d = {tw, th, 1, 1, DXGI_FORMAT_R8_UINT, {1, 0}, D3D11_USAGE_DEFAULT,
+        D3D11_TEXTURE2D_DESC d = {tw, th, 1, array ? 2u : 1u, DXGI_FORMAT_R8_UINT, {1, 0}, D3D11_USAGE_DEFAULT,
                                   D3D11_BIND_SHADER_RESOURCE};
         NV_D3D11_SHADING_RATE_RESOURCE_VIEW_DESC v = {NV_D3D11_SHADING_RATE_RESOURCE_VIEW_DESC_VER, DXGI_FORMAT_R8_UINT,
-                                                      NV_SRRV_DIMENSION_TEXTURE2D};
+                                                      array ? NV_SRRV_DIMENSION_TEXTURE2DARRAY : NV_SRRV_DIMENSION_TEXTURE2D};
+        if (array) v.Texture2DArray = {0, 0, 2};
         if (FAILED(g_device->CreateTexture2D(&d, nullptr, &img.texture)) ||
             NvAPI_D3D11_CreateShadingRateResourceView(g_device, img.texture.Get(), &v, &img.view) != NVAPI_OK) {
             fov_log("d3d11: rate image %ux%u failed", tw, th);
             img.texture.Reset();
             return nullptr;
         }
-        fov_log("d3d11: rate image %ux%u tiles for %ux%u (target %d)", tw, th, w, h, (int)t);
+        fov_log("d3d11: rate image %ux%u tiles for %ux%u (target %d)", tw, th, w, h, array ? kArray : (int)t);
     }
     uint64_t v = Core::get().pattern_version();
     if (img.version != v) {
-        Core::get().pattern(t, w, h, g_tile, g_bytes);
-        g_ctx->UpdateSubresource(img.texture.Get(), 0, nullptr, g_bytes.data(), tw, 0);
+        for (UINT slice = 0; slice < (array ? 2u : 1u); ++slice) {
+            Core::get().pattern(array ? (slice ? Target::Right : Target::Left) : t, w, h, g_tile, g_bytes);
+            g_ctx->UpdateSubresource(img.texture.Get(), slice, nullptr, g_bytes.data(), tw, 0);
+        }
         img.version = v;
     }
     return img.view.Get();
@@ -164,25 +172,37 @@ void timing(bool eye) {
 void after_bind(ID3D11DeviceContext* ctx, UINT n, ID3D11RenderTargetView* const* rtvs, ID3D11DepthStencilView* dsv) {
     if (ctx != g_ctx || t_inside) return;
     t_inside = true;
-    UINT w = 0, h = 0, dw = 0, dh = 0;
+    UINT w = 0, h = 0, dw = 0, dh = 0, slices = 1, none = 1;
     ComPtr<ID3D11Resource> res;
-    auto size = [](ID3D11View* view, ComPtr<ID3D11Resource>& r, UINT& sw, UINT& sh) {
+    auto size = [](ID3D11View* view, ComPtr<ID3D11Resource>& r, UINT& sw, UINT& sh, UINT& array) {
         view->GetResource(&r);
         ComPtr<ID3D11Texture2D> t;
         if (SUCCEEDED(r.As(&t))) {
             D3D11_TEXTURE2D_DESC d;
             t->GetDesc(&d);
-            sw = d.Width, sh = d.Height;
+            sw = d.Width, sh = d.Height, array = d.ArraySize;
         }
     };
-    if (n && rtvs && rtvs[0]) size(rtvs[0], res, w, h);
+    int first = -1;  // the one slice of a two-slice eye target this view draws into, or -1
+    if (n && rtvs && rtvs[0]) {
+        size(rtvs[0], res, w, h, slices);
+        D3D11_RENDER_TARGET_VIEW_DESC vd;
+        rtvs[0]->GetDesc(&vd);
+        bool arr = vd.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2DARRAY, ms = vd.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2DMSARRAY;
+        UINT count = arr ? vd.Texture2DArray.ArraySize : ms ? vd.Texture2DMSArray.ArraySize : 1;
+        if (slices == 2 && count == 1) first = arr ? (int)vd.Texture2DArray.FirstArraySlice : ms ? (int)vd.Texture2DMSArray.FirstArraySlice : 0;
+        if (slices != 2 || count == 1) slices = 1;
+    }
     if (dsv) {
         ComPtr<ID3D11Resource> depth;
-        size(dsv, depth, dw, dh);
+        size(dsv, depth, dw, dh, none);
     }
     Core::Bind b = Core::get().classify(res.Get(), w, h, dw, dh);
     timing(b.eye);
-    ID3D11NvShadingRateResourceView* view = b.foveate ? image(b.target, w, h) : nullptr;
+    // One slice of a two-slice eye target: that slice's eye, whatever the texture was registered as.
+    if (first >= 0 && b.target != Target::Wide) b.target = first ? Target::Right : Target::Left;
+    ID3D11NvShadingRateResourceView* view =
+        b.foveate ? image(b.target, w, h, slices == 2 && b.target != Target::Wide) : nullptr;
     if (view != g_bound) set_vrs(view);
     t_inside = false;
 }
