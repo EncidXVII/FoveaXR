@@ -1,0 +1,42 @@
+name: Bug or game report
+description: A game that crashes, looks wrong or saves nothing with FoveaXR, or a problem in the app
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+      description: The game, what you saw, and whether it also happens with FoveaXR switched off or uninstalled.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >-
+        In the FoveaXR app, **Settings → Export logs** puts a file on your desktop. Run the game first, then drag
+        that file here. It holds FoveaXR's own logs and settings and the names of your games, nothing else. A report
+        without it usually cannot be solved.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: FoveaXR version
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Graphics card, headset and how it connects
+      placeholder: RTX 4070, Quest 3 over Virtual Desktop
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows
+        - Linux (Proton)
+    validations:
+      required: true
