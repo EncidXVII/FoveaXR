@@ -17,6 +17,9 @@ namespace {
 constexpr float kTrackedScale = 0.6f;
 // Focus moves smaller than this (UV) keep the current rate images.
 constexpr float kFocusEpsilon = 0.002f;
+// How long the last gaze point stands in for a missing sample. A blink lasts 0.1 to 0.4 s; longer than this
+// and the tracker has lost the eyes (headset off, tracking dropped).
+constexpr double kGazeHoldMs = 400;
 constexpr double kEmaAlpha = 0.05;
 constexpr int kAbMinFrames = 60;
 
@@ -57,6 +60,8 @@ struct Core::State {
     Rings rings = {};
     bool tracked = false;
     bool unity = false;
+    float last_gaze[2][2] = {};
+    int64_t last_gaze_at = 0;
     std::atomic<bool> fove{false}, tint{false}, disabled{false}, eye_mode{false};
     std::atomic<uint64_t> frame{0}, version{1}, binds{0}, skips{0}, uncertain{0}, passes{0};
     std::atomic<uint32_t> eye_w{0}, eye_h{0}, layout{FOV_LAYOUT_UNKNOWN};
@@ -225,8 +230,20 @@ void Core::begin_frame(const Fov fov[2], const float (*gaze_uv)[2], FovGazeSourc
     uint32_t mode = s_->mode_override >= 0 ? (uint32_t)s_->mode_override : set.mode;
     s_->eye_mode = mode == FOV_MODE_EYE;
 
+    // A blink or a dropped sample: the last gaze point is kept for a moment. Falling back to the centre for those
+    // few frames made the rings jump away and back, which the player sees.
+    bool held = false;
+    int64_t now = fov_qpc_now();
+    if (have_gaze) {
+        std::memcpy(s_->last_gaze, gaze, sizeof(gaze));
+        s_->last_gaze_at = now;
+    } else if (s_->last_gaze_at && fov_qpc_ms(s_->last_gaze_at, now) < kGazeHoldMs) {
+        std::memcpy(gaze, s_->last_gaze, sizeof(gaze));
+        held = true;
+    }
+
     Rings r = {};
-    bool tracked = mode == FOV_MODE_EYE && have_gaze;
+    bool tracked = mode == FOV_MODE_EYE && (have_gaze || held);
     for (int e = 0; e < 2; ++e) {
         r.fov[e] = fov[e];
         if (tracked) r.focus[e][0] = gaze[e][0], r.focus[e][1] = gaze[e][1];

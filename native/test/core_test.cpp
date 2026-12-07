@@ -139,16 +139,25 @@ static void frame_rules() {
     core.begin_frame(fov, gaze, FOV_GAZE_TEST);
     core.tint_params(1, t);
     CHECK(close_to(t[0], 0.7f) && close_to(t[1], 0.45f) && close_to(t[2], 45 * 0.6f) && t[3] > 180);
-    // No sample: Fixed for that frame, at Fixed's size.
+    // No sample for a moment (a blink): the rings stay where the gaze was. A sample that is no number is no
+    // sample either.
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float broken[2][2] = {{nan, 0.4f}, {0.7f, 0.45f}};
+    core.begin_frame(fov, nullptr, FOV_GAZE_NONE);
+    core.tint_params(1, t);
+    CHECK(close_to(t[0], 0.7f) && close_to(t[2], 45 * 0.6f));
+    core.begin_frame(fov, broken, FOV_GAZE_TEST);
+    core.tint_params(1, t);
+    CHECK(close_to(t[0], 0.7f) && close_to(t[2], 45 * 0.6f));
+    // Still none after longer than a blink: Fixed, at Fixed's size.
+    Sleep(450);
     core.begin_frame(fov, nullptr, FOV_GAZE_NONE);
     core.tint_params(1, t);
     CHECK(close_to(t[0], 0.4f) && t[2] == 45);
-    // A sample that is no number is no sample; one outside the image is taken at its edge.
-    const float nan = std::numeric_limits<float>::quiet_NaN();
-    const float broken[2][2] = {{nan, 0.4f}, {0.7f, 0.45f}};
     core.begin_frame(fov, broken, FOV_GAZE_TEST);
     core.tint_params(1, t);
     CHECK(close_to(t[0], 0.4f) && t[2] == 45);
+    // A sample outside the image is taken at its edge.
     const float outside[2][2] = {{-0.2f, 0.4f}, {1.3f, 0.45f}};
     core.begin_frame(fov, outside, FOV_GAZE_TEST);
     core.tint_params(0, t);
