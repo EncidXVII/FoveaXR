@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.4 - 2026-12-07
+
+- Eye-tracked foveation keeps the sharp zone in place while you blink. The zone jumped to the centre and back on
+  every blink, which was visible. If the tracker loses your eyes for longer than 0.4 seconds, it goes to the centre
+  as before.
+
 ## 0.5.3 - 2026-12-07
 
 - Eye-tracked foveation in Unity games keeps the sharp zone where you look. Unity draws the scene upside down
