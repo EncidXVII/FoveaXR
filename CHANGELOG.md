@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.3 - 2026-12-07
+
+- Eye-tracked foveation in Unity games keeps the sharp zone where you look. Unity draws the scene upside down
+  inside and turns it over at the end, so the zone sat mirrored top to bottom: looking down at something made it
+  coarse (the wrist watch in Vertigo 2). Fixed mode looked right because its zone is centred. This also covers
+  Unity games played through PortXR.
+
 ## 0.5.2 - 2026-12-06
 
 - Direct3D 11 games that draw both eyes into one layered texture (Unity's single-pass instanced, as in Vertigo 2)
