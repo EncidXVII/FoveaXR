@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.5 - 2026-12-07
+
+- Games that use OpenXR from two places at once no longer crash on start (The 7th Guest VR: the Oculus plugin
+  beside Unreal's own OpenXR). SteamVR refuses the second one, and FoveaXR then sent the game's calls to the
+  wrong place. It happened with FoveaXR turned off too, as long as it was installed.
+
 ## 0.5.4 - 2026-12-07
 
 - Eye-tracked foveation keeps the sharp zone in place while you blink. The zone jumped to the centre and back on
