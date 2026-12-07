@@ -25,15 +25,19 @@ inline XrResult negotiate(const XrNegotiateLoaderInfo* loader, XrNegotiateApiLay
     return XR_SUCCESS;
 }
 
-// Calls the next layer's instance creation; `next_gipa` receives the next xrGetInstanceProcAddr.
+// Calls the next layer's instance creation; `next_gipa` receives the next xrGetInstanceProcAddr, and only when an
+// instance was made. A game with two OpenXR loaders (the Oculus plugin beside Unreal's own OpenXR, The 7th Guest VR)
+// asks for a second instance through the other loader while the first lives; the runtime refuses it, and taking that
+// loader's function then sent every later lookup on the live instance into a loader with no runtime: a crash.
 inline XrResult create_next(const XrInstanceCreateInfo* info, const XrApiLayerCreateInfo* layer, XrInstance* instance,
                             PFN_xrGetInstanceProcAddr& next_gipa) {
     if (!layer || layer->structType != XR_LOADER_INTERFACE_STRUCT_API_LAYER_CREATE_INFO || !layer->nextInfo)
         return XR_ERROR_INITIALIZATION_FAILED;
-    next_gipa = layer->nextInfo->nextGetInstanceProcAddr;
     XrApiLayerCreateInfo next = *layer;
     next.nextInfo = layer->nextInfo->next;
-    return layer->nextInfo->nextCreateApiLayerInstance(info, &next, instance);
+    XrResult r = layer->nextInfo->nextCreateApiLayerInstance(info, &next, instance);
+    if (XR_SUCCEEDED(r)) next_gipa = layer->nextInfo->nextGetInstanceProcAddr;
+    return r;
 }
 
 }  // namespace fov::xr
