@@ -27,7 +27,8 @@ float angle_deg(const Fov& f, const float a[2], const float b[2]) {
     return std::acos(std::fmin(1.0f, std::fmax(-1.0f, dot))) * 57.2957795f;
 }
 
-void build_pattern(const Rings& g, Target t, uint32_t w, uint32_t h, uint32_t tile, std::vector<uint8_t>& out) {
+void build_pattern(const Rings& g, Target t, uint32_t w, uint32_t h, uint32_t tile, std::vector<uint8_t>& out,
+                   bool flipped) {
     uint32_t tw = (w + tile - 1) / tile, th = (h + tile - 1) / tile;
     out.resize(size_t(tw) * th);
     // Focus directions per eye, computed once.
@@ -43,7 +44,7 @@ void build_pattern(const Rings& g, Target t, uint32_t w, uint32_t h, uint32_t ti
                 direction(g.fov[eye], uv, d);
                 best = std::fmax(best, d[0] * focus_dir[eye][0] + d[1] * focus_dir[eye][1] + d[2] * focus_dir[eye][2]);
             };
-            float v = py / h;
+            float v = flipped ? 1 - py / h : py / h;
             switch (t) {
             case Target::Left: test(0, px / w, v); break;
             case Target::Right: test(1, px / w, v); break;

@@ -42,7 +42,7 @@ struct RateImage {
 };
 // Keyed by target, or by kArray for the two-slice image of a texture-array eye target.
 constexpr int kArray = 100;
-std::map<std::tuple<int, UINT, UINT>, RateImage> g_images;
+std::map<std::tuple<int, UINT, UINT, bool>, RateImage> g_images;
 ID3D11NvShadingRateResourceView* g_bound = nullptr;
 std::vector<uint8_t> g_bytes;
 
@@ -95,8 +95,8 @@ void set_vrs(ID3D11NvShadingRateResourceView* view) {
 // `array`: both slices of a texture-array eye target are bound at once (single-pass instanced). The rate image is
 // then an array too, slice = eye: a plain 2D one there shaded Vertigo 2's left eye coarsely all over and its right
 // eye hardly at all.
-ID3D11NvShadingRateResourceView* image(Target t, UINT w, UINT h, bool array) {
-    RateImage& img = g_images[{array ? kArray : (int)t, w, h}];
+ID3D11NvShadingRateResourceView* image(Target t, UINT w, UINT h, bool array, bool flipped) {
+    RateImage& img = g_images[{array ? kArray : (int)t, w, h, flipped}];
     UINT tw = (w + g_tile - 1) / g_tile, th = (h + g_tile - 1) / g_tile;
     if (!img.texture) {
         D3D11_TEXTURE2D_DESC d = {tw, th, 1, array ? 2u : 1u, DXGI_FORMAT_R8_UINT, {1, 0}, D3D11_USAGE_DEFAULT,
@@ -110,12 +110,13 @@ ID3D11NvShadingRateResourceView* image(Target t, UINT w, UINT h, bool array) {
             img.texture.Reset();
             return nullptr;
         }
-        fov_log("d3d11: rate image %ux%u tiles for %ux%u (target %d)", tw, th, w, h, array ? kArray : (int)t);
+        fov_log("d3d11: rate image %ux%u tiles for %ux%u (target %d%s)", tw, th, w, h, array ? kArray : (int)t,
+                flipped ? ", upside down" : "");
     }
     uint64_t v = Core::get().pattern_version();
     if (img.version != v) {
         for (UINT slice = 0; slice < (array ? 2u : 1u); ++slice) {
-            Core::get().pattern(array ? (slice ? Target::Right : Target::Left) : t, w, h, g_tile, g_bytes);
+            Core::get().pattern(array ? (slice ? Target::Right : Target::Left) : t, w, h, g_tile, g_bytes, flipped);
             g_ctx->UpdateSubresource(img.texture.Get(), slice, nullptr, g_bytes.data(), tw, 0);
         }
         img.version = v;
@@ -202,7 +203,7 @@ void after_bind(ID3D11DeviceContext* ctx, UINT n, ID3D11RenderTargetView* const*
     // One slice of a two-slice eye target: that slice's eye, whatever the texture was registered as.
     if (first >= 0 && b.target != Target::Wide) b.target = first ? Target::Right : Target::Left;
     ID3D11NvShadingRateResourceView* view =
-        b.foveate ? image(b.target, w, h, slices == 2 && b.target != Target::Wide) : nullptr;
+        b.foveate ? image(b.target, w, h, slices == 2 && b.target != Target::Wide, b.flipped) : nullptr;
     if (view != g_bound) set_vrs(view);
     t_inside = false;
 }

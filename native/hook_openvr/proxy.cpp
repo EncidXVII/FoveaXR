@@ -180,10 +180,10 @@ void submitted(vr::EVREye eye, const vr::Texture_t* t, const vr::VRTextureBounds
     }
     core.set_layout(wide ? FOV_LAYOUT_WIDE : array ? FOV_LAYOUT_ARRAY : FOV_LAYOUT_SEPARATE);
     core.set_eye_size(UINT(w * bu + 0.5f), UINT(h * bv + 0.5f));
-    if (!wide) core.register_eye_image(t->eType == vr::TextureType_DirectX12
-                                           ? static_cast<const vr::D3D12TextureData_t*>(t->handle)->m_pResource
-                                           : t->handle,
-                                       array ? 2 : eye);
+    core.register_eye_image(t->eType == vr::TextureType_DirectX12
+                                ? static_cast<const vr::D3D12TextureData_t*>(t->handle)->m_pResource
+                                : t->handle,
+                            array ? 2 : eye);
 }
 
 // --- compositor wrapping: C++ interfaces (vtable slots) and FnTable (the C API Unity uses) --------------------

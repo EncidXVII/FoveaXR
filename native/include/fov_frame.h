@@ -37,7 +37,9 @@ struct Rings {
     float inner_deg, mid_deg;
     uint32_t rate[3];
 };
-void build_pattern(const Rings& rings, Target t, uint32_t w, uint32_t h, uint32_t tile, std::vector<uint8_t>& out);
+// `flipped`: for an image the game draws upside down (see Core::Bind).
+void build_pattern(const Rings& rings, Target t, uint32_t w, uint32_t h, uint32_t tile, std::vector<uint8_t>& out,
+                   bool flipped = false);
 // Exe and folder checks of SPEC 8; returns FOV_REASON_ACTIVE or why not. `lists` holds the profile lists' text.
 uint32_t safety_reason(const std::string& exe_lower, uint32_t app_id, const std::wstring& exe_dir,
                        const std::string& anticheat_list, const std::string& native_list);
@@ -103,6 +105,10 @@ public:
         bool eye = false;      // an eye pass: timed in both A/B states
         bool foveate = false;  // and foveation is on: bind the rate image
         Target target = Target::Both;
+        // Unity on Direct3D draws the scene upside down into its own images and turns it over on the way to the
+        // image it hands to the headset: the rate image for such a pass is mirrored top to bottom. Unmirrored,
+        // the sharp zone sat above the gaze when the player looked down (Vertigo 2's wrist watch).
+        bool flipped = false;
     };
     // A render-target bind: colour target size, bound depth size (0 if none).
     Bind classify(const void* resource, uint32_t w, uint32_t h, uint32_t depth_w, uint32_t depth_h);
@@ -111,7 +117,7 @@ public:
     // Eye-tracked is the mode chosen (the setting, or Ctrl+F10): only then is an eye tracker worth asking for.
     bool eye_mode() const;
     uint64_t pattern_version() const;
-    void pattern(Target t, uint32_t w, uint32_t h, uint32_t tile, std::vector<uint8_t>& out) const;
+    void pattern(Target t, uint32_t w, uint32_t h, uint32_t tile, std::vector<uint8_t>& out, bool flipped = false) const;
     // Debug tint: per eye focus (2), the angles in degrees from which it is yellow and red (2), fov (4).
     bool tint() const;
     void tint_params(int eye, float out[8]) const;

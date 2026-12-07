@@ -56,6 +56,7 @@ struct Core::State {
     FovSettings settings = {};
     Rings rings = {};
     bool tracked = false;
+    bool unity = false;
     std::atomic<bool> fove{false}, tint{false}, disabled{false}, eye_mode{false};
     std::atomic<uint64_t> frame{0}, version{1}, binds{0}, skips{0}, uncertain{0}, passes{0};
     std::atomic<uint32_t> eye_w{0}, eye_h{0}, layout{FOV_LAYOUT_UNKNOWN};
@@ -89,6 +90,10 @@ bool Core::start(FovApi api) {
     wchar_t path[MAX_PATH];
     std::wstring exe_path(path, GetModuleFileNameW(nullptr, path, MAX_PATH));
     std::wstring exe_dir = exe_path.substr(0, exe_path.find_last_of(L"\\/"));
+    // Unity: its player library, or (before 2017, one exe) the data folder named after the exe.
+    DWORD data = GetFileAttributesW((exe_path.substr(0, exe_path.find_last_of(L'.')) + L"_Data").c_str());
+    s_->unity = GetModuleHandleW(L"UnityPlayer.dll") ||
+                (data != INVALID_FILE_ATTRIBUTES && (data & FILE_ATTRIBUTE_DIRECTORY));
     // Lowercase UTF-8, as the app writes exe names into settings.toml: cut to one byte per character, a name
     // outside ASCII never matched its own Turn off switch or preset.
     std::wstring wide = exe_path.substr(exe_dir.size() + 1);
@@ -307,13 +312,16 @@ Core::Bind Core::classify(const void* resource, uint32_t w, uint32_t h, uint32_t
     b.eye = true;
     s_->passes++;
     b.foveate = s_->fove;
-    if (wide) {
-        b.target = Target::Wide;
-    } else {
+    {
         std::shared_lock lock(s_->eyes_m);
         auto it = s_->eyes.find(resource);
-        b.target = it == s_->eyes.end() || it->second == 2 ? Target::Both : it->second ? Target::Right : Target::Left;
-        if (it == s_->eyes.end() && b.foveate) s_->uncertain++;
+        b.flipped = s_->unity && it == s_->eyes.end();
+        if (wide) {
+            b.target = Target::Wide;
+        } else {
+            b.target = it == s_->eyes.end() || it->second == 2 ? Target::Both : it->second ? Target::Right : Target::Left;
+            if (it == s_->eyes.end() && b.foveate) s_->uncertain++;
+        }
     }
     if (b.foveate) s_->binds++;
     return b;
@@ -323,13 +331,13 @@ bool Core::foveating() const { return s_ && s_->fove; }
 bool Core::eye_mode() const { return s_ && s_->eye_mode; }
 uint64_t Core::pattern_version() const { return s_->version; }
 
-void Core::pattern(Target t, uint32_t w, uint32_t h, uint32_t tile, std::vector<uint8_t>& out) const {
+void Core::pattern(Target t, uint32_t w, uint32_t h, uint32_t tile, std::vector<uint8_t>& out, bool flipped) const {
     Rings r;
     {
         std::lock_guard lock(s_->m);
         r = s_->rings;
     }
-    build_pattern(r, t, w, h, tile, out);
+    build_pattern(r, t, w, h, tile, out, flipped);
 }
 
 bool Core::tint() const { return s_ && s_->tint && s_->fove; }

@@ -246,8 +246,7 @@ void learn(const XrFrameEndInfo* info) {
             const XrRect2Di& r = sub[e]->imageRect;
             it->second.eyes.push_back({e, {r.offset.x, r.offset.y, r.offset.x + r.extent.width, r.offset.y + r.extent.height},
                                        sub[e]->imageArrayIndex});
-            if (layout != FOV_LAYOUT_WIDE)
-                for (void* img : it->second.images) core.register_eye_image(img, layout == FOV_LAYOUT_ARRAY ? 2 : e);
+            for (void* img : it->second.images) core.register_eye_image(img, layout == FOV_LAYOUT_ARRAY ? 2 : e);
         }
         return;  // the first projection layer is the scene
     }

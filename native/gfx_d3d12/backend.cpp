@@ -136,7 +136,7 @@ struct RateImage {
     uint8_t* mapped = nullptr;
 };
 std::mutex g_images_m;
-std::map<std::tuple<int, UINT, UINT>, RateImage> g_images;
+std::map<std::tuple<int, UINT, UINT, bool>, RateImage> g_images;
 std::vector<uint8_t> g_bytes;
 
 uint8_t d3d12_rate(uint8_t r) {
@@ -147,9 +147,9 @@ uint8_t d3d12_rate(uint8_t r) {
     return (uint8_t)full[r < 7 ? r : 0];
 }
 
-ID3D12Resource* image(Target t, UINT w, UINT h) {
+ID3D12Resource* image(Target t, UINT w, UINT h, bool flipped) {
     std::lock_guard lock(g_images_m);
-    RateImage& img = g_images[{(int)t, w, h}];
+    RateImage& img = g_images[{(int)t, w, h, flipped}];
     if (!img.upload) {
         img.tw = (w + g_tile - 1) / g_tile, img.th = (h + g_tile - 1) / g_tile;
         img.pitch = (img.tw + 255) & ~255u;
@@ -167,14 +167,15 @@ ID3D12Resource* image(Target t, UINT w, UINT h) {
                                                      nullptr, IID_PPV_ARGS(&img.upload))) ||
             FAILED(img.upload->Map(0, nullptr, reinterpret_cast<void**>(&img.mapped))))
             return nullptr;
-        fov_log("d3d12: rate images %ux%u tiles for %ux%u (target %d)", img.tw, img.th, w, h, (int)t);
+        fov_log("d3d12: rate images %ux%u tiles for %ux%u (target %d%s)", img.tw, img.th, w, h, (int)t,
+                flipped ? ", upside down" : "");
     }
     uint64_t v = Core::get().pattern_version();
     if (img.version != v) {
         int slot = (img.cur + 1) % 3;
         std::lock_guard ours(g_ours.m);
         wait(img.done_at[slot]);
-        Core::get().pattern(t, w, h, g_tile, g_bytes);
+        Core::get().pattern(t, w, h, g_tile, g_bytes, flipped);
         for (UINT y = 0; y < img.th; ++y)
             for (UINT x = 0; x < img.tw; ++x)
                 img.mapped[size_t(slot) * img.stride + size_t(y) * img.pitch + x] = d3d12_rate(g_bytes[size_t(y) * img.tw + x]);
@@ -318,7 +319,7 @@ void apply(List* list, const D3D12_CPU_DESCRIPTOR_HANDLE* rtv, const D3D12_CPU_D
     View rt = lookup(rtv), ds = lookup(dsv);
     Core::Bind b = Core::get().classify(rt.res, rt.w, rt.h, ds.w, ds.h);
     span(list, s, b.eye);
-    ID3D12Resource* img = b.foveate ? image(b.target, rt.w, rt.h) : nullptr;
+    ID3D12Resource* img = b.foveate ? image(b.target, rt.w, rt.h, b.flipped) : nullptr;
     if (img != s.bound) set_rate(s, img);
 }
 

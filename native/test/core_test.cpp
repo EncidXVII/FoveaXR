@@ -198,6 +198,18 @@ static void frame_rules() {
     core.tint_params(0, t);
     CHECK(t[2] == 22 && t[3] == 35);
 
+    // An image the game draws upside down gets the same pattern, top row last.
+    {
+        fov::Rings r = {{fov[0], fov[1]}, {{0.5f, 0.2f}, {0.5f, 0.2f}}, 15, 22, {0, 3, 6}};
+        std::vector<uint8_t> up, down;
+        fov::build_pattern(r, fov::Target::Left, 320, 320, 16, up);
+        fov::build_pattern(r, fov::Target::Left, 320, 320, 16, down, true);
+        bool mirrored = up[4 * 20 + 10] == 0 && down[4 * 20 + 10] != 0;  // sharp at the gaze, coarse when mirrored
+        for (int y = 0; y < 20; ++y)
+            for (int x = 0; x < 20; ++x) mirrored &= up[y * 20 + x] == down[(19 - y) * 20 + x];
+        CHECK(mirrored);
+    }
+
     // Eye passes: an eye-sized colour target bound with depth of its size.
     core.set_eye_size(2000, 2200);
     core.set_layout(FOV_LAYOUT_SEPARATE);
