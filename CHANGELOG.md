@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.6 - 2026-12-14
+
+- OpenVR games built on the oldest versions of the API (2015, compositor versions 9 to 11) could crash with FoveaXR
+  turned on: it wrapped the wrong function there. It wraps the right one now.
+
 ## 0.5.5 - 2026-12-07
 
 - Games that use OpenXR from two places at once no longer crash on start (The 7th Guest VR: the Oculus plugin
