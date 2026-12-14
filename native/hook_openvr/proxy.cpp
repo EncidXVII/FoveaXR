@@ -252,9 +252,9 @@ bool write_slot(void** slot, void* value) {
     return true;
 }
 
-// IVRCompositor_009 .. 028 keep Submit at slot 5; 029 added GetSubmitTexture before it. Older versions had another
-// Submit and are left alone.
-int submit_slot(int version) { return version >= 29 ? 6 : version >= 9 ? 5 : -1; }
+// IVRCompositor_009 .. 011 have Submit at slot 4; 012 added GetLastPoseForTrackedDeviceIndex before it (slot 5,
+// kept up to 028); 029 added GetSubmitTexture before it. Older versions had another Submit and are left alone.
+int submit_slot(int version) { return version >= 29 ? 6 : version >= 12 ? 5 : version >= 9 ? 4 : -1; }
 
 void wrap(const char* name, void* iface) {
     bool fn_table = !std::strncmp(name, "FnTable:", 8);
