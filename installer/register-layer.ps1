@@ -17,7 +17,8 @@ if ($Remove) {
     }
     Write-Host "OpenXR layer unregistered: $path"
 } else {
-    New-Item -Path $key -Force | Out-Null
+    # Only when missing: New-Item -Force on a key that exists empties it, and other tools' layers live here too.
+    if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
     # The loader's convention: value name = manifest path, DWORD 0 = enabled.
     New-ItemProperty -Path $key -Name $path -PropertyType DWord -Value 0 -Force | Out-Null
     Write-Host "OpenXR layer registered: $path"

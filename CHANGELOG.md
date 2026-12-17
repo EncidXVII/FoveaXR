@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Installing or updating FoveaXR no longer switches off other tools' OpenXR layers. The installer emptied the list
+  Windows keeps of them for your user before adding its own. If another OpenXR tool stopped working after you
+  installed FoveaXR, install that tool again to bring it back.
+
 ## 0.5.6 - 2026-12-14
 
 - OpenVR games built on the oldest versions of the API (2015, compositor versions 9 to 11) could crash with FoveaXR
