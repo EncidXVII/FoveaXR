@@ -14,7 +14,7 @@
   outputs =
     { self, nixpkgs }:
     let
-      version = "0.5.6";
+      version = "0.5.7";
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
       meta = {
@@ -33,7 +33,7 @@
         inherit version meta;
         src = pkgs.fetchurl {
           url = "https://github.com/EncidXVII/FoveaXR/releases/download/v${version}/FoveaXR-${version}-linux-x86_64.tar.gz";
-          hash = "sha256-K03GxuYc6a78WmKFzppTUPwS5r/tRCeSannV2qYGBEc=";
+          hash = "sha256-QzkWZ4qBEuk1DQdVrs89vlNR2fSwwYyRcrxbzNxIUU0=";
         };
         nativeBuildInputs = [ pkgs.autoPatchelfHook ];
         buildInputs = [
