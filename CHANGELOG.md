@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.7 - 2026-12-17
 
 - Installing or updating FoveaXR no longer switches off other tools' OpenXR layers. The installer emptied the list
   Windows keeps of them for your user before adding its own. If another OpenXR tool stopped working after you
